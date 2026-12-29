@@ -1,0 +1,6 @@
+{% extends 'base.html' %}{% import '_items.html' as it %}{% block title %}Add a product{% endblock %}{% block main %}<h1>Add a product</h1>
+<form class="panel" method="post" data-busy="Reading The Feed…">{{ m.token() }}<div class="row grow">{{ m.field('Link from The Feed', 'url', url, attrs='required placeholder="https://thefeed.com/products/maurten-gel-100"') }}<button class="btn">Look it up</button></div>
+<p class="muted">Bought it somewhere else? <a href="{{ url_for('.product') }}">Enter the label yourself</a>.</p></form>
+{% if items %}<form class="panel" method="post">{{ m.token() }}<input type="hidden" name="preview" value="{{ preview }}"><h2>{{ items[0].name }}</h2>
+<p class="muted">Enter how many you're adding of each flavor. Leave the rest blank.</p><div class="scroll"><table>{{ it.head('Add') }}<tbody>{% for item in items %}{{ it.row(item, loop.index0, '') }}{% endfor %}</tbody></table></div>
+<button class="btn big">Add to pantry</button></form>{% endif %}{% endblock %}

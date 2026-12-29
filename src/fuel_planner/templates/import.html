@@ -1,8 +1,16 @@
-{% extends 'base.html' %}{% block title %}Paste an order{% endblock %}{% block main %}<h1>Paste an order</h1>
-{% if lines %}{% if seen %}<p class="flash error">Order {{ ref }} was already imported on {{ seen.day }}. Saving again will count it twice.</p>{% endif %}
-<p class="muted">Check the servings: quantity ordered times servings per pack.</p>
-<form method="post">{{ m.token() }}<input type="hidden" name="count" value="{{ lines|length }}"><input type="hidden" name="ref" value="{{ ref }}">
-<div class="panel scroll"><table><thead><tr><th>In the email</th><th>Name</th><th>Goes to</th><th class="n">Servings</th></tr></thead><tbody>{% for l in lines %}{% set i = loop.index0 %}<tr><td>{{ l.name }}<small>{{ l.variant }} × {{ l.qty }}</small></td>
-<td><input name="name_{{ i }}" value="{{ l.name }}" aria-label="Name if new"></td><td><select name="target_{{ i }}" aria-label="Pantry product"><option value="new">New product</option><option value="skip">Skip this</option>{% for p in products %}<option value="{{ p.id }}" {{ 'selected' if p.id == l.match }}>{{ p.label }}</option>{% endfor %}</select></td>
-<td class="n"><input type="number" min="1" step="0.5" name="servings_{{ i }}" value="{{ l.qty * l.pack }}" aria-label="Servings"></td></tr>{% endfor %}</tbody></table></div><button class="btn big">Add to pantry</button></form>
-{% else %}<form class="panel" method="post">{{ m.token() }}<label class="field"><span>Order confirmation email</span><textarea name="email" rows="14" required placeholder="Open the email, select all, copy, and paste it here"></textarea><small>It's read on this Mac. Only the order number and items you confirm are saved.</small></label><button class="btn">Find products</button></form>{% endif %}{% endblock %}
+{% extends 'base.html' %}{% import '_items.html' as it %}{% block title %}Import an order{% endblock %}{% block main %}<h1>Import an order</h1>
+{% if lines %}{% if seen %}<p class="flash error">You imported an order with these same items on {{ seen.day }}. Adding it again will count them twice.</p>{% endif %}
+<p class="lead">Check this against your box. Nothing is saved until you press Add to pantry.</p>
+{% set ns = namespace(i=0) %}{% set found = lines|selectattr('items')|list %}{% set unknown = lines|selectattr('status','equalto','unknown')|list %}{% set gear = lines|selectattr('status','equalto','gear')|list %}
+{% if unknown %}<form class="panel need" method="post" data-busy="Checking The Feed…">{{ m.token() }}<input type="hidden" name="email" value="{{ email }}"><h2>Couldn't match {{ unknown|length }}</h2>
+<p>These won't be added. Paste the product's link and look again, or add them by hand later.</p>
+{% for l in lines if l.status == 'unknown' %}<div class="line"><b>{{ l.name }}</b><small>{{ l.variant }} × {{ l.qty }}. {{ l.message }}</small><input name="url_{{ lines.index(l) }}" aria-label="Link for {{ l.name }}" placeholder="https://thefeed.com/products/…"></div>{% endfor %}
+<button class="btn quiet">Look again</button></form>{% endif %}
+{% if found %}<form method="post">{{ m.token() }}<input type="hidden" name="preview" value="{{ preview }}"><input type="hidden" name="email" value="{{ email }}">
+{% for l in lines %}{% if l['items'] %}<section class="panel{{ ' need' if l.status == 'check' }}"><h2>{{ l.name }}</h2><p class="muted">You ordered {{ l.qty }} × {{ l.variant or 'one size' }}{% if l.extras %}. Left out: {{ l.extras|join(', ') }}{% endif %}</p>
+{% if l.message %}<p class="alert">{{ l.message }}</p>{% endif %}
+<div class="scroll"><table>{{ it.head('Adding') }}<tbody>{% for item in l['items'] %}{{ it.row(item, ns.i, item.count|num, (l.qty ~ ' × ' ~ item.per_pack|num) if item.per_pack != 1 or l.qty != 1 else '') }}{% set ns.i = ns.i + 1 %}{% endfor %}</tbody></table></div></section>{% endif %}{% endfor %}
+<button class="btn big">Add to pantry</button></form>{% endif %}
+{% if gear %}<section class="panel"><h2>Left out</h2>{% for l in gear %}<div class="line"><b>{{ l.name }}</b><small>{{ l.variant }} × {{ l.qty }}. {{ l.message }}</small></div>{% endfor %}</section>{% endif %}
+<p><a href="{{ url_for('.import_order') }}">Start over with a different email</a></p>
+{% else %}<form class="panel" method="post" data-busy="Checking The Feed, up to a minute…">{{ m.token() }}<label class="field"><span>Order or shipping email</span><textarea name="email" rows="14" required placeholder="Copy the list of items from the email and paste it here">{{ email }}</textarea><small>The email stays on this Mac. Only product pages are requested from The Feed.</small></label><button class="btn big">Find my items</button></form>{% endif %}{% endblock %}

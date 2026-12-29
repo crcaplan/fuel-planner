@@ -1,15 +1,15 @@
 {% extends 'base.html' %}{% block main %}
-<h1>What are you fueling next?</h1>
+<h1 class="hero">What are you fueling next?</h1>
 {% if not (profile.saved and pantry and tests) %}<section class="panel"><h2>Finish setting up</h2><ul class="todo">
 <li class="{{ 'done' if profile.saved }}"><a href="{{ url_for('.profile') }}">Add your weight, thresholds and bottles</a></li>
-<li class="{{ 'done' if pantry }}"><a href="{{ url_for('.product') }}">Add what's in your pantry</a>, or <a href="{{ url_for('.import_order') }}">paste an order email</a></li>
+<li class="{{ 'done' if pantry }}"><a href="{{ url_for('.import_order') }}">Fill your pantry from an order email</a>, or <a href="{{ url_for('.add_from_feed') }}">add products by link</a></li>
 <li class="{{ 'done' if tests }}"><a href="{{ url_for('.sweat') }}">Add a sweat test</a> for personal fluid and sodium targets</li></ul></section>{% endif %}
 {% macro plans(items, action) %}<div class="list">{% for p in items %}<a class="item" href="{{ url_for(action, plan_id=p.id) }}">
 <span><b>{{ p.title }}</b><small>{{ p.start_at|when }} · {{ SPORTS[p.sport] }} · {{ (p.totals.hours*60)|minutes }}</small></span>
 <span class="figs">{{ p.totals.carbs_per_hour|round|int }} g/h</span></a>{% endfor %}</div>{% endmacro %}
 {% if to_log %}<section><h2>Ready to log</h2>{{ plans(to_log, '.log_plan') }}</section>{% endif %}
 <section><h2>Upcoming</h2>{% if upcoming %}{{ plans(upcoming, '.plan') }}{% else %}<p class="muted">No upcoming plans. <a href="{{ url_for('.new_plan') }}">Plan a workout</a>.</p>{% endif %}</section>
-{% if reorder %}<section><h2>Time to reorder</h2><div class="list">{% for p in reorder %}<div class="item"><span><b>{{ p.label }}</b>
+{% if reorder %}<section><h2>Time to reorder</h2><div class="list">{% for p in reorder %}<div class="item"><span><b>{{ p.name }}</b>
 <small>{{ p.available|num }} available{% if p.held %} after {{ p.held|num }} held for plans{% endif %}{% if p.days_left is not none and p.available > 0 %}, about {{ p.days_left|round|int }} days at your recent pace{% endif %}</small></span>
 <span class="acts">{{ m.status(p) }}<a class="btn quiet" href="{{ p.feed_url or 'https://thefeed.com' }}" target="_blank" rel="noopener noreferrer">Open The Feed</a></span></div>{% endfor %}</div></section>{% endif %}
 {% if recent %}<section><h2>Recent sessions</h2><div class="list">{% for r in recent %}<a class="item" href="{{ url_for('.plan', plan_id=r.plan_id) }}"><span><b>{{ r.title }}</b><small>{{ r.start_at|when }}{% if r.gut %} · gut {{ r.gut }}/5{% endif %}{% if r.energy %} · energy {{ r.energy }}/5{% endif %}</small></span><span class="figs">{{ r.rate|round|int }} g/h</span></a>{% endfor %}</div></section>{% endif %}

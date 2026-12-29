@@ -27,3 +27,9 @@ document.querySelectorAll('.chart').forEach(svg => {
   });
   svg.addEventListener('pointerleave', () => { tip.hidden = true; });
 });
+document.querySelectorAll('[data-busy]').forEach(f => f.addEventListener('submit', () => {
+  const b = f.querySelector('button');
+  b.textContent = f.dataset.busy;
+  setTimeout(() => { b.disabled = true; });
+}));
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });

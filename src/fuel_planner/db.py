@@ -1,3 +1,4 @@
+import json
 import sqlite3
 from datetime import date, datetime, timedelta
 
@@ -31,6 +32,21 @@ CREATE TABLE IF NOT EXISTS sweat_tests (
 CREATE TABLE IF NOT EXISTS orders (ref TEXT PRIMARY KEY, day TEXT NOT NULL);
 """
 
+# Applied in order, once each. They only add things, so an older running copy keeps working.
+# products.pack_size and products.reorder_at are no longer used: see `families`.
+MIGRATIONS = ["""
+ALTER TABLE products ADD COLUMN flavor TEXT NOT NULL DEFAULT '';
+ALTER TABLE products ADD COLUMN sku TEXT NOT NULL DEFAULT '';
+ALTER TABLE products ADD COLUMN label_ok INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE products ADD COLUMN label_note TEXT NOT NULL DEFAULT '';
+UPDATE products SET label_ok = 0 WHERE carbs = 0 AND sodium = 0;
+CREATE UNIQUE INDEX product_sku ON products(sku) WHERE sku != '';
+CREATE TABLE families (name TEXT PRIMARY KEY, reorder_at REAL NOT NULL DEFAULT 4);
+INSERT INTO families SELECT name, MAX(reorder_at) FROM products GROUP BY name;
+CREATE TABLE feed_pages (handle TEXT PRIMARY KEY, day TEXT NOT NULL, data TEXT NOT NULL);
+CREATE TABLE previews (id INTEGER PRIMARY KEY, data TEXT NOT NULL);
+"""]
+
 # Everything is stored in metric; `units` only changes what is shown.
 DEFAULTS = {"units": "imperial", "weight_kg": 70.0, "ftp": 200.0, "lthr": 165.0, "max_hr": 185.0,
             "run_threshold_mps": 1609.344 / 480, "bike_kph": 27.0, "place": "", "lat": None, "lon": None,
@@ -55,6 +71,9 @@ def close(_exc=None):
 def init(path):
     conn = sqlite3.connect(path)
     conn.executescript(SCHEMA)
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
+    for n, script in enumerate(MIGRATIONS[version:], version + 1):
+        conn.executescript(f"BEGIN; {script} PRAGMA user_version = {n}; COMMIT;")
     conn.close()
 
 
@@ -90,9 +109,14 @@ def move(product_id, delta, reason, log_id=None, day=None):
                       (product_id, delta, reason, log_id, day or date.today().isoformat()))
 
 
+def label(p):
+    name = p["name"] if p["name"].lower().startswith(p["brand"].lower()) else f"{p['brand']} {p['name']}"
+    return f"{name}, {p['flavor']}" if p["flavor"] else name
+
+
 def pantry(exclude_plan=None):
-    """Active products with stock, amounts held for upcoming plans, and reorder status."""
-    import json
+    """Active products with stock and amounts held for upcoming plans. Reorder status is per
+    product line (`name`), adding up its flavors."""
     held = {}
     cutoff = (datetime.now() - timedelta(days=2)).isoformat()
     for plan in rows("SELECT id, result FROM plans WHERE status = 'planned' AND start_at >= ?", (cutoff,)):
@@ -100,21 +124,37 @@ def pantry(exclude_plan=None):
             for item in json.loads(plan["result"])["items"]:
                 held[item["id"]] = held.get(item["id"], 0) + item["n"]
     since = (date.today() - timedelta(days=28)).isoformat()
-    lead = profile()["lead_days"]
     out = rows("""SELECT p.*, COALESCE(SUM(m.delta), 0) AS stock,
                   COALESCE(-SUM(CASE WHEN m.reason = 'used' AND m.day >= ? THEN m.delta END), 0) AS used28
                   FROM products p LEFT JOIN stock_moves m ON m.product_id = p.id
-                  WHERE p.archived = 0 GROUP BY p.id ORDER BY p.brand, p.name""", (since,))
+                  WHERE p.archived = 0 GROUP BY p.id ORDER BY p.name, p.flavor""", (since,))
     for p in out:
-        p["label"] = f"{p['brand']} {p['name']}".strip()
+        p["label"] = label(p)
         p["held"] = held.get(p["id"], 0)
         p["available"] = p["stock"] - p["held"]
-        p["days_left"] = p["available"] / (p["used28"] / 28) if p["used28"] > 0 else None
-        p["incomplete"] = not (p["carbs"] or p["sodium"])
-        if p["available"] <= 0:
-            p["status"] = "out"
-        elif p["available"] <= p["reorder_at"] or (p["days_left"] is not None and p["days_left"] <= lead):
-            p["status"] = "low"
-        else:
-            p["status"] = "ok"
+        p["incomplete"] = not p["label_ok"]
     return out
+
+
+def families(items):
+    """Group pantry rows into product lines with a reorder status for each."""
+    lead = profile()["lead_days"]
+    levels = {r["name"]: r["reorder_at"] for r in rows("SELECT * FROM families")}
+    groups = {}
+    for p in items:
+        groups.setdefault(p["name"], []).append(p)
+    out = []
+    for name, flavors in groups.items():
+        f = {"name": name, "flavors": flavors, "reorder_at": levels.get(name, 4),
+             "feed_url": next((p["feed_url"] for p in flavors if p["feed_url"]), ""),
+             **{k: sum(p[k] for p in flavors) for k in ("stock", "held", "available", "used28")}}
+        f["days_left"] = f["available"] / (f["used28"] / 28) if f["used28"] > 0 else None
+        soon = f["days_left"] is not None and f["days_left"] <= lead
+        f["status"] = "out" if f["available"] <= 0 else "low" if f["available"] <= f["reorder_at"] or soon else "ok"
+        out.append(f)
+    return out
+
+
+def set_reorder(name, level):
+    get().execute("INSERT INTO families VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET reorder_at = excluded.reorder_at",
+                  (name, level))

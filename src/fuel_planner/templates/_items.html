@@ -1,0 +1,4 @@
+{% macro row(item, i, value, note='') %}<tr><td><b>{{ item.flavor or item.name }}</b><small>{% if not item.label_ok %}<b class="alert">Needs label details.</b> {% endif %}{{ item.label_note }}</small></td>
+<td class="n">{{ item.carbs|num ~ ' g' if item.label_ok or item.carbs else 'Unknown' }}</td><td class="n">{{ item.sodium|num ~ ' mg' if item.label_ok or item.sodium else 'Unknown' }}</td><td class="n">{{ item.caffeine|num }} mg</td>
+<td class="n count"><input type="number" name="count_{{ i }}" value="{{ value }}" min="0" step="0.5" aria-label="{{ item.name }} {{ item.flavor }} count"> {{ item.serving_unit }}{{ 's' if value != '1' }}{% if note %}<small>{{ note }}</small>{% endif %}</td></tr>{% endmacro %}
+{% macro head(count) %}<thead><tr><th>Each one</th><th class="n">Carbs</th><th class="n">Sodium</th><th class="n">Caffeine</th><th class="n">{{ count }}</th></tr></thead>{% endmacro %}

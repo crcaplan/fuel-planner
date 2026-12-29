@@ -135,25 +135,32 @@ def build_plan(inputs, profile, products, tests):
                     "plain": i >= count - plain,
                     "refill": i >= spec["bottles"]} for i in range(count)]
         carbs = sodium = 0.0
-        for b in bottles:
+        for k, b in enumerate(bottles):
             if b["plain"]:
                 continue
-            mixes = sorted((p for p in usable if p["type"] == "drink" and p["carbs"]),
-                           key=lambda p: (-b_carbs(p), -left[p["id"]]))
-            for p in mixes:
+            share_left = (carb_target - carbs) / (count - plain - k)
+            best = None
+            for p in (p for p in usable if p["type"] == "drink" and p["carbs"]):
                 room = fill * MIX_STRENGTH / (p["mix_ml"] or 500)
                 need = (carb_target - carbs) / p["carbs"]
                 n = _floor(min(room, need + 0.25, left[p["id"]]), _step(p))
                 if p["caffeine"]:
                     n = _floor(min(n, max(0, cap - state["caffeine"]) / p["caffeine"]), _step(p))
                 if n > 0:
-                    take(p, n)
-                    b["contents"].append({"id": p["id"], "name": p["label"], "n": n, "unit": p["serving_unit"]})
-                    b["carbs"] += n * p["carbs"]
-                    b["sodium"] += n * (p["sodium"] or 0)
-                    carbs += n * p["carbs"]
-                    sodium += n * (p["sodium"] or 0)
-                    break
+                    # Carbs matter most, then landing near the sodium this much sweat carries.
+                    salt = sodium_conc * fill / 1000
+                    miss = (abs(share_left - n * p["carbs"]) / max(share_left, 1)
+                            + 0.5 * abs(salt - n * (p["sodium"] or 0)) / salt)
+                    if best is None or miss < best[0]:
+                        best = miss, p, n
+            if best:
+                _, p, n = best
+                take(p, n)
+                b["contents"].append({"id": p["id"], "name": p["label"], "n": n, "unit": p["serving_unit"]})
+                b["carbs"] += n * p["carbs"]
+                b["sodium"] += n * (p["sodium"] or 0)
+                carbs += n * p["carbs"]
+                sodium += n * (p["sodium"] or 0)
 
         # --- Food on a timeline ------------------------------------------------------------
         first = 600 if leg["offset"] else 900
@@ -268,11 +275,6 @@ def build_plan(inputs, profile, products, tests):
             "items": [{"id": i, "name": by_id[i]["label"], "unit": by_id[i]["serving_unit"], "n": n,
                        "carbs": by_id[i]["carbs"] or 0, "sodium": by_id[i]["sodium"] or 0,
                        "caffeine": by_id[i]["caffeine"] or 0} for i, n in used.items()]}
-
-
-def b_carbs(p):
-    """Carb density at label strength: denser mixes are used first."""
-    return p["carbs"] / (p["mix_ml"] or 500)
 
 
 def _mean_intensity(segments, a, b):

@@ -1,7 +1,9 @@
+import hashlib
 import json
 from datetime import date, datetime, timedelta
+from pathlib import Path
 
-from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
+from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, url_for
 
 from . import db, feed, units, weather, workouts
 from .chart import profile_chart
@@ -81,7 +83,7 @@ def home():
     pantry = db.pantry()
     return render_template("home.html", upcoming=[p for p in plans if p["start_at"] >= now],
                            to_log=[p for p in plans if p["start_at"] < now], pantry=pantry,
-                           reorder=[p for p in pantry if p["status"] != "ok"], recent=history_rows()[:4],
+                           reorder=[f for f in db.families(pantry) if f["status"] != "ok"], recent=history_rows()[:4],
                            tests=db.one("SELECT COUNT(*) n FROM sweat_tests")["n"])
 
 
@@ -257,9 +259,9 @@ def log_plan(plan_id):
     log = db.one("SELECT * FROM logs WHERE plan_id = ?", (plan_id,))
     planned = {i["id"]: i for i in p["result"]["items"]}
     actual = {i["id"]: i for i in json.loads(log["items"])} if log else planned
-    products = db.rows("SELECT * FROM products ORDER BY brand, name")
+    products = db.rows("SELECT * FROM products ORDER BY name, flavor")
     for q in products:
-        q["label"] = f"{q['brand']} {q['name']}".strip()
+        q["label"] = db.label(q)
         q["planned"] = planned.get(q["id"], {}).get("n", 0)
         q["n"] = actual.get(q["id"], {}).get("n", 0)
         q["listed"] = bool(q["planned"] or q["n"])
@@ -343,14 +345,143 @@ def history():
 
 # --- Pantry --------------------------------------------------------------------------------
 
-@bp.get("/pantry")
+@bp.route("/pantry", methods=["GET", "POST"])
 def pantry():
-    return render_template("pantry.html", pantry=db.pantry(),
-                           archived=db.rows("SELECT * FROM products WHERE archived = 1 ORDER BY name"))
+    items = db.pantry()
+    if request.method == "POST":
+        try:
+            save_counts(items)
+            flash("Counts saved.")
+            return redirect(url_for(".pantry"))
+        except FormError as exc:
+            flash(str(exc), "error")
+    archived = db.rows("SELECT * FROM products WHERE archived = 1 ORDER BY name, flavor")
+    for p in archived:
+        p["label"] = db.label(p)
+    return render_template("pantry.html", families=db.families(items), archived=archived)
 
 
-BLANK = {"brand": "", "name": "", "type": "gel", "serving_unit": "serving", "carbs": "", "sodium": "", "caffeine": 0,
-         "dual_source": "", "mix_ml": 500, "pack_size": 1, "reorder_at": 4, "feed_url": "", "notes": "", "stock": 0}
+def save_counts(items):
+    for p in items:
+        was, now = (num(f"{k}_{p['id']}", p["label"], -5000, 5000) for k in ("was", "count"))
+        if was is not None and now is not None and now != was:
+            if now < 0:
+                raise FormError("Counts can't be below zero.")
+            # Apply the change you made, so a page left open doesn't undo a workout logged since.
+            db.move(p["id"], now - was, "count")
+    for i, name in enumerate(request.form.getlist("family")):
+        level = num(f"reorder_{i}", "Reorder level", 0, 500)
+        if level is not None:
+            db.set_reorder(name[:120], level)
+    db.get().commit()
+
+
+def feed_pages():
+    """Page lookups backed by a saved copy that's reused for three days."""
+    fresh = (date.today() - timedelta(days=3)).isoformat()
+
+    def load(handle):
+        row = db.one("SELECT data FROM feed_pages WHERE handle = ? AND day >= ?", (handle, fresh))
+        return json.loads(row["data"]) if row else None
+
+    def save(handle, page):
+        db.get().execute("INSERT OR REPLACE INTO feed_pages VALUES (?, ?, ?)",
+                         (handle, date.today().isoformat(), json.dumps(page)))
+        db.get().commit()
+
+    return feed.Pages(load, save)
+
+
+def feed_handles():
+    """The Feed's product list, refreshed weekly. An old copy beats none."""
+    path = Path(current_app.config["DATABASE"]).with_name("feed_products.txt")
+    if path.exists() and datetime.now().timestamp() - path.stat().st_mtime < 7 * 86400:
+        return path.read_text().split()
+    try:
+        handles = feed.fetch_handles()
+    except feed.FeedError:
+        if path.exists():
+            return path.read_text().split()
+        raise
+    path.write_text("\n".join(handles))
+    return handles
+
+
+ITEM_FIELDS = ("name", "flavor", "brand", "type", "serving_unit", "carbs", "sodium", "caffeine", "dual_source", "mix_ml",
+               "feed_url", "label_ok", "label_note")
+
+
+def stock_item(item, count, reason):
+    """Add `count` of a looked-up item, creating it or refreshing its label."""
+    known = db.one("SELECT * FROM products WHERE sku = ?", (item["sku"],))
+    if known:
+        product_id = known["id"]
+        # Never replace numbers with a page that lists none: they may have been typed in from the package.
+        if item["label_ok"]:
+            db.get().execute(f"UPDATE products SET archived = 0, {', '.join(k + ' = ?' for k in ITEM_FIELDS)} WHERE id = ?",
+                             (*(item[k] for k in ITEM_FIELDS), product_id))
+        else:
+            db.get().execute("UPDATE products SET archived = 0 WHERE id = ?", (product_id,))
+    else:
+        product_id = insert("products", {"sku": item["sku"], **{k: item[k] for k in ITEM_FIELDS}})
+    db.get().execute("INSERT OR IGNORE INTO families (name) VALUES (?)", (item["name"],))
+    db.move(product_id, count, reason)
+
+
+def keep_preview(data):
+    db.get().execute("DELETE FROM previews")
+    preview_id = insert("previews", {"data": json.dumps(data)})
+    db.get().commit()
+    return preview_id
+
+
+def take_preview():
+    row = db.one("SELECT data FROM previews WHERE id = ?", (int(num("preview", "Preview", 0, 1e12, 0)),))
+    if not row:
+        raise FormError("That preview is out of date. Look it up again.")
+    return json.loads(row["data"])
+
+
+def save_preview(items, reason):
+    """Save the counts on a preview page. Labels come from our copy, not the form."""
+    total = 0
+    for i, item in enumerate(items):
+        count = num(f"count_{i}", db.label(item), 0, 2000, 0)
+        if count:
+            stock_item(item, count, reason)
+            total += count
+    return total
+
+
+@bp.route("/pantry/add", methods=["GET", "POST"])
+def add_from_feed():
+    items, preview, url = None, None, request.form.get("url", "").strip()[:300]
+    if request.method == "POST":
+        try:
+            if "preview" in request.form:
+                total = save_preview(take_preview()["items"], "restock")
+                if not total:
+                    raise FormError("Enter how many you have of at least one flavor.")
+                db.get().execute("DELETE FROM previews")
+                db.get().commit()
+                flash(f"Added {total:g} to your pantry.")
+                return redirect(url_for(".pantry"))
+            pages = feed_pages()
+            page = pages(feed.handle_from_url(url))
+            if not page["fuel"]:
+                raise feed.FeedError(f"The Feed files {page['title']} under {page['kind'] or 'something other than fuel'}, "
+                                     "so it doesn't belong in the pantry.")
+            items = feed.grabbable(page, pages)
+            preview = keep_preview({"items": items})
+        except (FormError, feed.FeedError) as exc:
+            db.get().rollback()
+            flash(str(exc), "error")
+    return render_template("add.html", items=items, preview=preview, url=url)
+
+
+BLANK = {"brand": "", "name": "", "flavor": "", "type": "gel", "serving_unit": "gel", "carbs": "", "sodium": "", "caffeine": 0,
+         "dual_source": "", "mix_ml": 500, "feed_url": "", "notes": "", "stock": 0, "label_ok": 1, "label_note": "",
+         "archived": 0}
 
 
 @bp.route("/pantry/new", methods=["GET", "POST"])
@@ -360,66 +491,43 @@ def product(product_id=None):
     if product_id:
         p = db.one("""SELECT p.*, COALESCE((SELECT SUM(delta) FROM stock_moves WHERE product_id = p.id), 0) AS stock
                       FROM products p WHERE id = ?""", (product_id,)) or abort(404)
-    imported = None
-    if request.method == "POST" and "lookup" in request.form:
+    if request.method == "POST":
         try:
-            imported = feed.fetch_product(request.form.get("feed_url", ""))
-            for k in ("name", "type", "serving_unit", "carbs", "sodium", "caffeine", "dual_source", "mix_ml", "feed_url"):
-                if imported.get(k) is not None and not (k == "name" and p["name"]):
-                    p[k] = imported[k]
-        except feed.FeedError as exc:
-            flash(str(exc), "error")
-            p["feed_url"] = text("feed_url", 300)
-    elif request.method == "POST":
-        try:
-            product_id = save_product(product_id, p["stock"])
+            save_product(product_id, p["stock"])
             flash("Saved to your pantry.")
             return redirect(url_for(".pantry"))
         except (FormError, feed.FeedError) as exc:
             flash(str(exc), "error")
             p.update({k: v for k, v in request.form.items() if k in p})
-            if request.form.get("mix"):  # typed in display units
-                try:
-                    p["mix_ml"] = units.store(float(request.form["mix"]), "volume", db.profile()["units"])
-                except ValueError:
-                    p["mix_ml"] = 500
-    return render_template("product_form.html", p=p, product_id=product_id, imported=imported)
+            try:  # typed in display units
+                p["mix_ml"] = units.store(float(request.form.get("mix") or 0), "volume", db.profile()["units"]) or 500
+            except ValueError:
+                p["mix_ml"] = 500
+    return render_template("product_form.html", p=p, product_id=product_id)
 
 
 def save_product(product_id, stock):
-    row = {"brand": text("brand", 60), "name": text("name", 120), "type": choice("type", TYPES),
+    url = text("feed_url", 300)
+    row = {"brand": text("brand", 60), "name": text("name", 120), "flavor": text("flavor", 80), "type": choice("type", TYPES),
            "serving_unit": text("serving_unit", 20).lower() or "serving",
-           "carbs": num("carbs", "Carbs", 0, 200, 0), "sodium": num("sodium", "Sodium", 0, 5000, 0),
+           "carbs": num("carbs", "Carbs", 0, 200, required=True), "sodium": num("sodium", "Sodium", 0, 5000, required=True),
            "caffeine": num("caffeine", "Caffeine", 0, 500, 0), "dual_source": choice("dual_source", ("", "yes", "no"), ""),
            "mix_ml": num("mix", "Water per serving", 50, 3000, 500, "volume"),
-           "pack_size": int(num("pack_size", "Servings per pack", 1, 500, 1)),
-           "reorder_at": num("reorder_at", "Reorder level", 0, 500, 4),
-           "feed_url": feed.canonical_url(text("feed_url", 300)) if text("feed_url") else "",
-           "notes": text("notes", 1000)}
+           "feed_url": feed.product_url(feed.handle_from_url(url)) if url else "",
+           "notes": text("notes", 1000), "label_ok": 1, "label_note": ""}
     if not row["name"]:
         raise FormError("Give the product a name.")
-    counted = num("stock", "Servings on hand", 0, 5000, stock)
+    if not row["carbs"] and not row["sodium"]:
+        raise FormError("Enter carbs or sodium from the label. A product with neither can't be used in a plan.")
+    counted = num("stock", "On hand", 0, 5000, stock)
     if product_id:
         db.get().execute(f"UPDATE products SET {', '.join(k + ' = ?' for k in row)} WHERE id = ?",
                          (*row.values(), product_id))
     else:
         product_id = insert("products", row)
+    db.get().execute("INSERT OR IGNORE INTO families (name) VALUES (?)", (row["name"],))
     db.move(product_id, counted - stock, "count")
     db.get().commit()
-    return product_id
-
-
-@bp.post("/pantry/<int:product_id>/restock")
-def restock(product_id):
-    p = db.one("SELECT * FROM products WHERE id = ?", (product_id,)) or abort(404)
-    try:
-        n = num("servings", "Servings", 1, 1000, required=True)
-        db.move(product_id, n, "restock")
-        db.get().commit()
-        flash(f"Added {n:g} to {p['name']}.")
-    except FormError as exc:
-        flash(str(exc), "error")
-    return redirect(url_for(".pantry"))
 
 
 @bp.post("/pantry/<int:product_id>/archive")
@@ -431,49 +539,49 @@ def archive(product_id):
 
 @bp.route("/pantry/import", methods=["GET", "POST"])
 def import_order():
-    lines, ref, seen = None, "", None
-    products = db.pantry()
-    if request.method == "POST" and "email" in request.form:
-        ref, lines = feed.parse_order(request.form["email"][:200_000])
-        for line in lines:
-            match = feed.best_match(line["name"], products)
-            line["match"] = match["id"] if match else None
-            if match and line["pack"] == 1 and not line["variant"]:
-                line["pack"] = match["pack_size"]
-        seen = db.one("SELECT day FROM orders WHERE ref = ?", (ref,)) if ref else None
-        if not lines:
-            flash("No products were found in that text. Copy the whole email, including names and quantities.", "error")
-    elif request.method == "POST":
+    email, lines, preview, seen = request.form.get("email", "")[:200_000], None, None, None
+    if request.method == "POST":
         try:
-            count = save_order(products)
-            flash(f"Added {count} item{'s' if count != 1 else ''} to your pantry. "
-                  "New products need their label details before they can be used in a plan.")
-            return redirect(url_for(".pantry"))
-        except FormError as exc:
+            if "preview" in request.form:
+                saved = take_preview()
+                total = save_preview([i for line in saved["lines"] for i in line["items"]], "order")
+                if not total:
+                    raise FormError("There's nothing to add. Enter a count for at least one item.")
+                db.get().execute("INSERT OR IGNORE INTO orders VALUES (?, ?)", (saved["ref"], date.today().isoformat()))
+                db.get().execute("DELETE FROM previews")
+                db.get().commit()
+                flash(f"Added {total:g} items to your pantry.")
+                return redirect(url_for(".pantry"))
+            lines, ref = look_up_order(email)
+            seen = db.one("SELECT day FROM orders WHERE ref = ?", (ref,))
+            preview = keep_preview({"lines": lines, "ref": ref})
+        except (FormError, feed.FeedError) as exc:
+            db.get().rollback()
             flash(str(exc), "error")
-    return render_template("import.html", lines=lines, ref=ref, seen=seen, products=products)
+    return render_template("import.html", email=email, lines=lines, preview=preview, seen=seen)
 
 
-def save_order(products):
-    known, count = {str(p["id"]) for p in products}, 0
-    for i in range(int(num("count", "Item count", 0, 200, 0))):
-        target = request.form.get(f"target_{i}", "skip")
-        if target == "skip":
-            continue
-        n = num(f"servings_{i}", "Servings", 1, 2000, required=True)
-        if target == "new":
-            name = text(f"name_{i}", 120)
-            if not name:
-                raise FormError("Every new product needs a name.")
-            target = insert("products", {"name": name, "type": feed.guess_type(name, "", 0)})
-        elif target not in known:
-            raise FormError("Pick a pantry product for each item.")
-        db.move(int(target), n, "order")
-        count += 1
-    if count and text("ref", 40):
-        db.get().execute("INSERT OR IGNORE INTO orders VALUES (?, ?)", (text("ref", 40), date.today().isoformat()))
-    db.get().commit()
-    return count
+def look_up_order(email):
+    parsed = feed.parse_order(email)
+    if not parsed:
+        raise FormError("No items were found in that text. Copy the part of the email that lists items and quantities.")
+    if len(parsed) > 60:
+        raise FormError("That's more than 60 items. Paste one order at a time.")
+    # The Feed's emails don't always include an order number, so recognize a repeat by its contents.
+    ref = hashlib.sha256(json.dumps(sorted((x["name"], x["variant"], x["qty"]) for x in parsed)).encode()).hexdigest()[:16]
+    handles, pages, lines, busy = feed_handles(), feed_pages(), [], None
+    for i, line in enumerate(parsed):
+        url, result = text(f"url_{i}", 300), None
+        if not busy:
+            try:
+                result = feed.resolve_line(line, handles, pages, feed.handle_from_url(url) if url else None)
+            except feed.FeedBusy as exc:
+                busy = str(exc)
+            except feed.FeedError as exc:
+                result = {**line, "status": "unknown", "items": [], "extras": [], "url": "", "message": str(exc)}
+        lines.append(result or {**line, "status": "unknown", "items": [], "extras": [], "url": "",
+                                "message": "Not checked yet. " + busy})
+    return lines, ref
 
 
 # --- Sweat tests and profile ---------------------------------------------------------------

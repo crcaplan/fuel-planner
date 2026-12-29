@@ -138,29 +138,127 @@ def test_sweat_scaling():
     assert engine.sweat_rate("cycling", 5, 50, .7, False, 70, [t]) < .8
 
 
-PAGE = """<html><head><title>Test Drink Mix</title><script>var x='Serving Size:'</script></head><body>
-<h3>Nutrition Facts</h3><b>Drink 160 Single</b><p>Serving Size:</p><p>1 Packet</p><p>Calories</p><p>160</p><p>Sodium</p><p>210mg</p>
-<p>Total Carbohydrate</p><p>41g</p><p>Caffeine</p><p>0mg</p><p>* Percent Daily Values</p><p>Ingredients:</p>
-<p>Maltodextrin, Fructose</p><p>Mix with 500 ml of water</p></body></html>"""
+def variant(id, title, carbs=None, sodium=None, caffeine=None, single=False, per=None, serving="1 Packet", bundle=None, ing=""):
+    fields = dict(carbohydrates=carbs, sodium=sodium, caffeine=caffeine, single_serving=str(single).lower(),
+                  servings_per_container=per, serving_size=serving, ingredients=ing)
+    content = [dict(variant_id=b[0], title=b[1], sku=f"s{b[0]}", quantity=b[2], handle=b[3]) for b in bundle or []]
+    return {"id": f"gid://shopify/ProductVariant/{id}", "title": title, "sku": f"s{id}",
+            "bundleContent": {"value": json.dumps(content)} if bundle else None,
+            "metafields": [{"key": f"pim.{k}", "value": str(v)} for k, v in fields.items() if v is not None]}
 
 
-def test_feed_page_and_links():
-    p = feed.parse_product(PAGE)
-    assert (p["carbs"], p["sodium"], p["type"], p["serving_unit"], p["dual_source"]) == (41, 210, "drink", "packet", "yes")
-    assert feed.canonical_url("www.thefeed.com/collections/x/products/abc-1?variant=2") == "https://thefeed.com/products/abc-1"
+def page_html(handle, title, kind, menu, variants, text=""):
+    product = {"id": "gid://shopify/Product/1", "handle": handle, "title": title, "productType": kind, "vendor": "Acme",
+               "tags": [f"Menu:{menu}"], "variants": variants}
+    stream = "a:" + json.dumps({"product": product}, separators=(",", ":"))
+    # The site splits its data stream at arbitrary points, so do the same here.
+    chunks = [stream[:97], stream[97:]]
+    return f"<p>{text}</p>" + "".join(f"<script>self.__next_f.push({json.dumps([1, c])})</script>" for c in chunks)
+
+
+SHOP = {
+    "acme-chews": page_html("acme-chews", "Acme Energy Chews", "Chews", "Carbs", [
+        variant(1, "Lime / Single Packet", 23, 40, 0, True, 2, "6 Chews", ing="Glucose, fructose"),
+        variant(2, "Cola (with Caffeine) / Single Packet", 20, 65, None, True, 2, "5 Chews"),
+        variant(3, "Lime / Box of 12", 23, 40, 0, False, 24, "6 Chews"),
+        variant(4, "Variety Pack / 6 Pack", bundle=[(1, "Lime", 4, "acme-chews"), (2, "Cola", 2, "acme-chews")]),
+        variant(5, "Plum / Single Packet", single=True)]),
+    "acme-hydration": page_html("acme-hydration", "Acme Hydration", "Hydration", "Hydration", [
+        variant(10, "Single Serving", 17, 500, 0, True, 1), variant(11, "8 Servings", 17, 500, 0, False, 8),
+        variant(12, "Box (18 Servings)", 17, 500, 0, False, 1), variant(13, "Mystery Box", 17, 500, 0),
+        variant(14, "30 Servings", 17, 500, 0, False, 20),
+        variant(15, "25 Pack + FREE Bottle", bundle=[(10, "Single", 25, "acme-hydration"), (90, "Acme Bottle", 1, "acme-bottle")])],
+        "Dissolve 1 packet per 16oz of water"),
+    "acme-bottle": page_html("acme-bottle", "Acme Bottle", "Gear", "Gear", [variant(90, "750ml")]),
+    "acme-chews-mini": page_html("acme-chews-mini", "Acme Energy Chews Mini", "Chews", "Carbs", [variant(20, "Lime", 5, 5, 0, True, 1)]),
+}
+
+
+def shop(handle):
+    if handle not in SHOP:
+        raise feed.FeedError("gone")
+    return feed.parse_page(SHOP[handle], handle)
+
+
+def pack(handle, title):
+    page = shop(handle)
+    items, extras, problem = feed.contents(page, feed.find_variant(page, title), shop)
+    return [(i["flavor"], n, i["carbs"]) for i, n in items], extras, problem
+
+
+def test_pack_contents():
+    # A packet that holds two label servings counts as one, with doubled nutrition.
+    assert pack("acme-chews", "Lime / Single Packet") == ([("Lime", 1, 46)], [], "")
+    assert pack("acme-chews", "Box of 12 / Lime") == ([("Lime", 12, 46)], [], "")
+    assert pack("acme-chews", "Variety Pack / 6 Pack")[0] == [("Lime", 4, 46), ("Cola (with Caffeine)", 2, 40)]
+    assert pack("acme-hydration", "8 Servings") == ([("", 8, 17)], [], "")
+    assert pack("acme-hydration", "Box (18 Servings)") == ([("", 18, 17)], [], "")
+    items, extras, problem = pack("acme-hydration", "25 Pack + FREE Bottle")
+    assert items == [("", 25, 17)] and extras == ["1 × Acme Bottle"] and not problem
+
+
+def test_doubtful_counts_and_labels_are_flagged():
+    assert "doesn't say how many" in pack("acme-hydration", "Mystery Box")[2]
+    assert "Check the count" in pack("acme-hydration", "30 Servings")[2]
+    items = {i["flavor"]: i for i in feed.grabbable(shop("acme-chews"), shop)}
+    assert not items["Plum"]["label_ok"] and not items["Cola (with Caffeine)"]["label_ok"]
+    assert items["Lime"]["label_ok"] and items["Lime"]["dual_source"] == "yes" and items["Lime"]["serving_unit"] == "packet"
+    assert feed.grabbable(shop("acme-hydration"), shop)[0]["mix_ml"] == 473
+
+
+def test_implausible_caffeine_needs_confirming():
+    page = shop("acme-chews")
+    page["variants"][1]["caffeine"] = 100.0     # two servings, so 200 mg a packet
+    item = feed.contents(page, page["variants"][1], shop)[0][0][0]
+    assert item["caffeine"] == 200 and not item["label_ok"]
+
+
+def test_product_links():
+    assert feed.handle_from_url("www.thefeed.com/collections/x/products/abc-1?variant=2") == "abc-1"
     for bad in ("https://evil.com/products/a", "javascript:alert(1)//thefeed.com/products/a", "https://thefeed.com.evil.com/products/a"):
         with pytest.raises(feed.FeedError):
-            feed.canonical_url(bad)
+            feed.handle_from_url(bad)
 
 
-@pytest.mark.parametrize("email", [
-    "Order #123456\nMaurten Gel 100 × 2\nBox of 12\n$90.00\nSiS Hydro × 1\nBerry / Box of 6\n$9.00\nSubtotal\n$99.00",
-    "Order number: 123456\nMaurten Gel 100\nBox of 12\nQty: 2\n$90.00\nSiS Hydro\nBerry / Box of 6\nQty: 1\n$9.00\nTotal $99.00",
-    "Order 123456\n2 x Maurten Gel 100\nBox of 12\n1 x SiS Hydro\nBerry / Box of 6"])
-def test_order_email(email):
-    ref, items = feed.parse_order(email)
-    assert ref == "123456"
-    assert [(i["name"], i["qty"], i["pack"]) for i in items] == [("Maurten Gel 100", 2, 12), ("SiS Hydro", 1, 6)]
+def test_page_without_product_data():
+    with pytest.raises(feed.FeedError):
+        feed.parse_page("<html>new site design</html>", "x")
+
+
+ORDER = """SHIPPED ITEMS
+Acme Steel Bottle - Blue / 22oz\t
+Acme Steel Bottle
+Blue / 22oz
+x 1
+Acme Energy Chews - Variety Pack / 6 Pack\t
+Acme Energy Chews
+Variety Pack / 6 Pack
+x 2
+Acme Cream - Extra Soft - 8oz Tube
+Acme Cream - Extra Soft
+8oz Tube
+x 3
+Acme Hydration - 8 Servings
+Acme Hydration
+8 Servings
+$12.00
+x 1
+"""
+
+
+def test_order_email():
+    items = feed.parse_order(ORDER)
+    assert [(i["name"], i["variant"], i["qty"]) for i in items] == [
+        ("Acme Steel Bottle", "Blue / 22oz", 1), ("Acme Energy Chews", "Variety Pack / 6 Pack", 2),
+        ("Acme Cream - Extra Soft", "8oz Tube", 3), ("Acme Hydration", "8 Servings", 1)]
+    other = feed.parse_order("Acme Hydration\n8 Servings\nQty: 2\nAcme Gel × 3")
+    assert [(i["name"], i["variant"], i["qty"]) for i in other] == [("Acme Hydration", "8 Servings", 2), ("Acme Gel", "", 3)]
+    assert feed.parse_order("Hello there\nNo items") == []
+
+
+def test_similar_product_is_not_accepted():
+    line = {"name": "Acme Energy Chew Bites", "variant": "Lime", "qty": 1}
+    assert feed.resolve_line(line, list(SHOP), shop)["status"] == "unknown"
 
 
 # --- Through the browser-facing app --------------------------------------------------------
@@ -171,13 +269,16 @@ def client(tmp_path, monkeypatch):
         return [{"time": (start + timedelta(hours=h)).isoformat(), "temp": 25, "rh": 60, "wind": 5} for h in range(int(hours) + 2)]
     monkeypatch.setattr(weather, "hourly", fake)
     monkeypatch.setattr(weather, "geocode", lambda place: ("Boulder, Colorado, US", 40.01, -105.27))
+    monkeypatch.setattr(feed, "fetch_page", shop)
+    monkeypatch.setattr(feed, "fetch_handles", lambda: list(SHOP))
+    monkeypatch.setattr(feed.time, "sleep", lambda s: None)
     app = create_app(tmp_path)
     app.testing = True
     c = app.test_client()
     token = re.search(r'name="csrf" value="(\w+)"', c.get("/pantry/new").text)[1]
 
-    def post(url, files=None, **data):
-        return c.post(url, data={**data, **(files or {}), "csrf": token}, content_type="multipart/form-data", follow_redirects=True)
+    def post(path, files=None, **data):
+        return c.post(path, data={**data, **(files or {}), "csrf": token}, content_type="multipart/form-data", follow_redirects=True)
     c.send = post
     c.app = app
     return c
@@ -233,27 +334,90 @@ def test_triathlon_and_brick(client):
     assert "Swim <small>" not in r.text
 
 
-def test_reorder_from_usage_and_level(client):
-    client.send("/pantry/new", name="Gel", type="gel", carbs="25", stock="6", reorder_at="5")
-    assert stock(client)["Gel"]["status"] == "ok"
-    client.send("/pantry/1", name="Gel", type="gel", carbs="25", stock="4", reorder_at="5")
-    assert stock(client)["Gel"]["status"] == "low" and "Time to reorder" in client.get("/").text
-    client.send("/pantry/1/restock", servings="24")
+def preview_id(r):
+    return re.search(r'name="preview" value="(\d+)"', r.text)[1]
+
+
+def fields(r, prefix):
+    return dict(re.findall(rf'name="({prefix}_\d+)" value="([^"]*)"', r.text))
+
+
+def test_order_import(client):
+    r = client.send("/pantry/import", email=ORDER)
+    counts = fields(r, "count")
+    assert list(counts.values()) == ["8", "4", "8"]     # 2 × 4 lime, 2 × 2 cola, 8 hydration
+    assert "Left out" in r.text and "Acme Cream" in r.text and stock(client) == {}
+    r = client.send("/pantry/import", preview=preview_id(r), email=ORDER, **{**counts, "count_0": "7"})
+    assert "Added 19 items" in r.text
     with client.app.app_context():
-        db.move(1, -20, "used")
+        items = {p["label"]: p for p in db.pantry()}
+        assert items["Acme Energy Chews, Lime"]["stock"] == 7 and items["Acme Energy Chews, Lime"]["carbs"] == 46
+        assert items["Acme Energy Chews, Cola (with Caffeine)"]["incomplete"]
+        assert len(db.families(db.pantry())) == 2
+    r = client.send("/pantry/import", email=ORDER)
+    assert "count them twice" in r.text
+    # A second delivery adds to the same flavors instead of creating duplicates.
+    client.send("/pantry/import", preview=preview_id(r), **fields(r, "count"))
+    with client.app.app_context():
+        assert len(db.pantry()) == 3 and {p["label"]: p["stock"] for p in db.pantry()}["Acme Energy Chews, Lime"] == 15
+
+
+def test_import_retry_with_link_and_rate_limit(client, monkeypatch):
+    email = "Acme Old Name\n8 Servings\nx 1"
+    assert "Couldn&#39;t match 1" in client.send("/pantry/import", email=email).text.replace("Couldn't", "Couldn&#39;t")
+    r = client.send("/pantry/import", email=email, url_0="https://thefeed.com/products/acme-hydration")
+    assert list(fields(r, "count").values()) == ["8"]
+
+    def busy(handle):
+        raise feed.FeedBusy("Slow down.")
+    monkeypatch.setattr(feed, "fetch_page", busy)
+    r = client.send("/pantry/import", email=ORDER)
+    # Hydration was already saved from the first lookup; the rest waits, and nothing is guessed.
+    assert "Slow down." in r.text and r.status_code == 200
+
+
+def test_add_by_link_and_fix_label(client):
+    r = client.send("/pantry/add", url="https://thefeed.com/products/acme-chews")
+    client.send("/pantry/add", preview=preview_id(r), count_2="3")
+    p = next(iter(stock(client).values()))
+    assert p["flavor"] == "Plum" and p["stock"] == 3 and p["incomplete"]
+    assert "neither" in client.send(f"/pantry/{p['id']}", name=p["name"], type="chew", carbs="0", sodium="0").text
+    client.send(f"/pantry/{p['id']}", name=p["name"], flavor="Plum", type="chew", carbs="44", sodium="80", stock="3")
+    r = client.send("/pantry/add", url="https://thefeed.com/products/acme-chews")
+    client.send("/pantry/add", preview=preview_id(r), count_2="1")
+    p = next(iter(stock(client).values()))
+    assert p["stock"] == 4 and p["carbs"] == 44 and not p["incomplete"]   # hand-entered label survives
+    assert "belong in the pantry" in client.send("/pantry/add", url="https://thefeed.com/products/acme-bottle").text
+
+
+def test_counts_and_reorder(client):
+    for flavor, n in (("Lime", 3), ("Plum", 3)):
+        client.send("/pantry/new", name="Gel", flavor=flavor, type="gel", carbs="25", sodium="10", stock=str(n))
+    with client.app.app_context():
+        assert db.families(db.pantry())[0]["status"] == "ok"     # 6 in total, above the default of 4
+    client.send("/pantry", was_1="3", count_1="1", was_2="3", count_2="3", family="Gel", reorder_0="4")
+    with client.app.app_context():
+        f = db.families(db.pantry())[0]
+        assert f["stock"] == 4 and f["status"] == "low"
+        db.move(1, 40, "restock")
+        db.move(1, -28, "used")
         db.get().commit()
-    p = stock(client)["Gel"]
-    assert p["stock"] == 8 and p["days_left"] < 12
+        assert db.families(db.pantry())[0]["days_left"] == pytest.approx(16)
+    assert "below zero" in client.send("/pantry", was_1="13", count_1="-2").text
 
 
-def test_order_import_twice_warns(client):
-    email = "Order #555123\nMaurten Gel 100 × 2\nBox of 12\n$90.00"
-    r = client.send("/pantry/import", email=email)
-    assert 'value="24"' in r.text
-    client.send("/pantry/import", count="1", ref="555123", target_0="new", name_0="Maurten Gel 100", servings_0="24")
-    assert stock(client)["Maurten Gel 100"]["incomplete"]
-    r = client.send("/pantry/import", email=email)
-    assert "already imported" in r.text and re.search(r'<option value="1" selected', r.text)
+def test_old_database_is_upgraded(tmp_path):
+    import sqlite3
+    conn = sqlite3.connect(tmp_path / "fuel.db")
+    conn.executescript(db.SCHEMA)
+    conn.execute("INSERT INTO products (name, type, carbs, reorder_at) VALUES ('Gel', 'gel', 25, 7), ('Empty', 'gel', 0, 4)")
+    conn.commit()
+    conn.close()
+    for _ in range(2):  # starting twice must be harmless
+        app = create_app(tmp_path)
+    with app.app_context():
+        assert {p["name"]: p["incomplete"] for p in db.pantry()} == {"Gel": False, "Empty": True}
+        assert {f["name"]: f["reorder_at"] for f in db.families(db.pantry())}["Gel"] == 7
 
 
 def test_profile_units_and_validation(client):
@@ -279,7 +443,7 @@ def test_forecast_failure_still_makes_a_plan(client, monkeypatch):
 def test_security_basics(client):
     assert client.post("/pantry/new", data={"name": "x"}).status_code == 400
     assert client.get("/", headers={"Host": "evil.example"}).status_code == 400
-    assert "product link" in client.send("/pantry/new", name="x", type="gel", feed_url="javascript:alert(1)").text
+    assert "product link" in client.send("/pantry/new", name="x", type="gel", carbs="1", sodium="1", feed_url="javascript:alert(1)").text
 
 
 def test_cold_sessions_still_use_drink_mix():

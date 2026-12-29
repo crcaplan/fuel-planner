@@ -3,7 +3,7 @@
 <title>{% block title %}Home{% endblock %} · Fuel Planner</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}"><link rel="icon" href="data:,">
 <script src="{{ url_for('static', filename='app.js') }}" defer></script></head><body>
-<header><div class="wrap"><a class="brand" href="{{ url_for('.home') }}">Fuel Planner</a><nav aria-label="Main">
+<header><div class="wrap"><a class="brand" href="{{ url_for('.home') }}">Fuel Planner<i>.</i></a><nav aria-label="Main">
 {% for ep, t in [('home','Home'),('pantry','Pantry'),('history','History'),('sweat','Sweat tests'),('profile','Profile')] %}
 <a href="{{ url_for('.' ~ ep) }}" {{ 'aria-current=page' if request.endpoint == 'main.' ~ ep }}>{{ t }}</a>{% endfor %}</nav>
 <a class="btn" href="{{ url_for('.new_plan') }}">New plan</a></div></header>

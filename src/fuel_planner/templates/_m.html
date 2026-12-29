@@ -13,7 +13,7 @@
 <div class="picks">{% for p in pantry if p.available > 0 and not p.incomplete %}
 <label class="pick"><input type="checkbox" name="product" value="{{ p.id }}" {{ 'checked' if chosen is none or p.id in chosen }}>
 <span><b>{{ p.label }}</b><small>{{ TYPES[p.type] }}, {{ p.carbs|num }} g carbs, {{ p.sodium|num }} mg sodium{% if p.caffeine %}, {{ p.caffeine|num }} mg caffeine{% endif %}. {{ p.available|num }} available</small></span></label>
-{% else %}<p class="muted">Nothing in your pantry is ready to use. <a href="{{ url_for('.product') }}">Add a product</a> with its label details and a stock count.</p>{% endfor %}</div>{% endmacro %}
+{% else %}<p class="muted">Nothing in your pantry is ready to use. <a href="{{ url_for('.import_order') }}">Import an order</a> or <a href="{{ url_for('.add_from_feed') }}">add a product</a>.</p>{% endfor %}</div>{% endmacro %}
 {% macro weather_fields(mode='forecast', place='', temp='', rh='') %}
 <div class="row" data-weather>{{ select('Weather', 'weather_mode', [('forecast','Use the forecast'),('manual','Enter conditions'),('indoor','Indoors')], mode) }}
 <div data-show="forecast">{{ field('Location', 'place', place, hint='Blank uses your GPX route, then your home location') }}</div>
