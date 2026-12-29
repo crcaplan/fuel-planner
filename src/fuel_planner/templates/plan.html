@@ -1,0 +1,29 @@
+{% extends 'base.html' %}{% block title %}{{ plan.title }}{% endblock %}{% block main %}
+{% set t = plan.result.totals %}{% set wx = plan.inputs.weather %}
+<div class="head"><div><h1>{{ plan.title }}</h1><p class="muted">{{ plan.start_at|when }} · {{ SPORTS[plan.sport] }} · {{ (t.hours*60)|minutes }} · {{ (t.intensity*100)|round|int }}% average intensity</p></div>
+<div class="acts"><button class="btn quiet" type="button" data-print>Print</button><a class="btn" href="{{ url_for('.log_plan', plan_id=plan.id) }}">{{ 'Edit log' if log else 'Log how it went' }}</a></div></div>
+<dl class="stats"><div><dt>Carbs</dt><dd>{{ t.carbs_per_hour|round|int }} <small>g/h</small></dd><p>{{ t.carbs|round|int }} g total, target {{ t.target_per_hour|round|int }} g/h</p></div>
+<div><dt>Fluid</dt><dd>{{ show(t.fluid_ml / t.fuel_hours if t.fuel_hours else 0, 'volume') }} <small>{{ u.volume }}/h</small></dd><p>{{ show(t.fluid_ml, 'volume') }} {{ u.volume }} total</p></div>
+<div><dt>Sodium</dt><dd>{{ (t.sodium / t.fuel_hours if t.fuel_hours else 0)|round|int }} <small>mg/h</small></dd><p>{{ t.sodium|round|int }} mg total{% if t.sodium_target %}, target {{ t.sodium_target|round|int }}{% endif %}</p></div>
+<div><dt>Caffeine</dt><dd>{{ t.caffeine|round|int }} <small>mg</small></dd><p>Whole session</p></div></dl>
+{% if wx.note %}<p class="flash error">{{ wx.note }}</p>{% endif %}
+{% if plan.result.warnings %}<ul class="warn">{% for w in plan.result.warnings %}<li>{% if w.kind == 'fluid' %}You can carry {{ show(w.short_ml, 'volume') }} {{ u.volume }} less than you should drink{{ w.leg }}. Plan {{ w.refills if w.refills > 0 else 1 }} more bottle{{ 's' if w.refills > 1 }} or refills.{% else %}{{ w.text }}{% endif %}</li>{% endfor %}</ul>{% endif %}
+<section class="panel"><h2>Pack this</h2>{% if plan.result['items'] %}<ul class="pack">{% for i in plan.result['items'] %}<li><b>{{ i.n|num }}</b> {{ i.unit }}{{ 's' if i.n != 1 }} <span>{{ i.name }}</span></li>{% endfor %}</ul>{% else %}<p class="muted">No products needed or available.</p>{% endif %}</section>
+{% for leg in plan.result.legs %}{% set spec = plan.inputs.legs[loop.index0] %}
+<section class="panel"><h2>{{ {'cycling':'Bike','running':'Run','swimming':'Swim'}[leg.sport] }} <small>{{ (leg.seconds/60)|minutes }}</small></h2>
+<p class="muted">{{ show(leg.weather.temp, 'temp') }}{{ u.temp }}, {{ leg.weather.rh|round|int }}% humidity ({{ wx.label }}){% if leg.drinks %}. Estimated sweat {{ show(leg.sweat_lph*1000, 'volume') }} {{ u.volume }}/h{% endif %}{% if spec.route %}. Route {{ show(spec.route.distance_m, 'dist', 1) }} {{ u.dist }}{% if spec.route.gain_m is not none %}, {{ show(spec.route.gain_m, 'elev') }} {{ u.elev }} climbing{% endif %}{% endif %}</p>
+{% for n in spec.notes %}<p class="note">{{ n }}</p>{% endfor %}
+<figure><figcaption>Effort as % of threshold. Dots show when to eat.</figcaption><div class="scroll">{{ charts[loop.index0] }}</div></figure>
+{% if leg.drinks %}<div class="cols"><div><h3>Bottles</h3>{% if leg.bottles %}<ol class="bottles">{% for b in leg.bottles %}<li><b>{{ show(b.ml, 'volume') }} {{ u.volume }} water</b>{% if b.refill %} (refill){% endif %}
+{% for c in b.contents %}<br>+ {{ c.n|num }} {{ c.unit }}{{ 's' if c.n != 1 }} {{ c.name }}{% endfor %}<small>{% if b.contents %}{{ b.carbs|round|int }} g carbs, {{ b.sodium|round|int }} mg sodium{% else %}Plain{% endif %}</small></li>{% endfor %}</ol>
+<p>Sip about <b>{{ show(leg.fluid_ml / (leg.seconds/900), 'volume', 1) }} {{ u.volume }}</b> every 15 minutes.</p>{% else %}<p class="muted">No bottles on this leg.</p>{% endif %}</div>
+<div><h3>Eating schedule</h3>{% if leg.events %}<table><thead><tr><th>Time</th><th>Take</th><th class="n">Carbs</th></tr></thead><tbody>{% for e in leg.events %}<tr><td>{{ e.t|clock }}</td><td>{{ e.n }} {{ e.unit }}, {{ e.name }}{% if e.caffeine %} <small>({{ e.caffeine|num }} mg caffeine)</small>{% endif %}</td><td class="n">{{ e.carbs|num }} g</td></tr>{% endfor %}</tbody></table>{% else %}<p class="muted">Nothing to eat on this leg.</p>{% endif %}</div></div>{% endif %}</section>{% endfor %}
+{% if plan.status == 'planned' %}<details class="panel noprint"><summary>Adjust this plan</summary><form method="post" action="{{ url_for('.adjust_plan', plan_id=plan.id) }}">{{ m.token() }}
+<div class="row">{{ m.field('Name', 'title', plan.title) }}{{ m.field('Start', 'start_at', plan.start_at[:16], 'datetime-local') }}
+{{ m.field('Carb target', 'carbs', plan.inputs.carbs_per_hour|num if plan.inputs.carbs_per_hour is not none else '', 'number', 'Suggested: ' ~ t.suggested ~ ' g/h', 'g/h') }}
+<label class="check"><input type="checkbox" name="caffeine" {{ 'checked' if plan.inputs.caffeine }}> Allow caffeinated products</label></div>
+{% set h = wx.hours[0] %}{{ m.weather_fields(wx.mode, plan.inputs.place, show(h.temp, 'temp'), h.rh|round|int) }}
+{% for leg in plan.inputs.legs if leg.sport != 'swimming' %}<h3>{{ {'cycling':'Bike','running':'Run'}[leg.sport] }}</h3>{{ m.carry('leg' ~ plan.inputs.legs.index(leg) ~ '_', leg.bottles, leg.bottle_ml, leg.refills, leg.plain, leg.carbs_per_hour|num if leg.carbs_per_hour is not none else '', plan.inputs.legs|length > 1) }}{% endfor %}
+<h3>Use from my pantry</h3>{{ m.products(pantry, plan.inputs.product_ids) }}<button class="btn">Update plan</button></form></details>{% endif %}
+<form class="noprint" method="post" action="{{ url_for('.delete_plan', plan_id=plan.id) }}" data-confirm="Delete this plan{{ ' and its log' if log }}?">{{ m.token() }}<button class="link">Delete plan</button></form>
+{% endblock %}

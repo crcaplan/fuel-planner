@@ -1,0 +1,11 @@
+{% extends 'base.html' %}{% block title %}Pantry{% endblock %}{% block main %}
+<div class="head"><h1>Pantry</h1><div class="acts"><a class="btn quiet" href="{{ url_for('.import_order') }}">Paste an order</a><a class="btn" href="{{ url_for('.product') }}">Add product</a></div></div>
+{% if pantry %}<div class="scroll panel"><table class="pantry"><thead><tr><th>Product</th><th class="n">Per serving</th><th class="n">On hand</th><th>Status</th><th>Restock</th></tr></thead><tbody>
+{% for p in pantry %}<tr><td><a href="{{ url_for('.product', product_id=p.id) }}"><b>{{ p.label }}</b></a><small>{{ TYPES[p.type] }}{% if p.incomplete %}. <b>Needs label details</b>{% endif %}</small></td>
+<td class="n">{{ p.carbs|num }} g<small>{{ p.sodium|num }} mg sodium{% if p.caffeine %}, {{ p.caffeine|num }} mg caffeine{% endif %}</small></td>
+<td class="n"><b>{{ p.stock|num }}</b>{% if p.held %}<small>{{ p.held|num }} held for plans</small>{% endif %}{% if p.stock < 0 %}<small>Recount needed</small>{% endif %}</td>
+<td>{{ m.status(p) }}{% if p.days_left is not none and p.available > 0 %}<small>About {{ p.days_left|round|int }} days left</small>{% endif %}</td>
+<td><form class="inline" method="post" action="{{ url_for('.restock', product_id=p.id) }}">{{ m.token() }}<input type="number" name="servings" min="1" step="0.5" value="{{ p.pack_size }}" aria-label="Servings of {{ p.label }} to add"><button class="btn quiet">Add</button>
+{% if p.feed_url %}<a href="{{ p.feed_url }}" target="_blank" rel="noopener noreferrer">The Feed</a>{% endif %}</form></td></tr>{% endfor %}</tbody></table></div>
+{% else %}<p class="muted">Your pantry is empty. Add a product from its link on The Feed, or paste an order confirmation.</p>{% endif %}
+{% if archived %}<details><summary>Archived products</summary>{% for p in archived %}<form class="inline" method="post" action="{{ url_for('.archive', product_id=p.id) }}">{{ m.token() }}{{ p.brand }} {{ p.name }} <button class="link">Restore</button></form>{% endfor %}</details>{% endif %}{% endblock %}

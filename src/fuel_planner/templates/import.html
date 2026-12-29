@@ -1,0 +1,8 @@
+{% extends 'base.html' %}{% block title %}Paste an order{% endblock %}{% block main %}<h1>Paste an order</h1>
+{% if lines %}{% if seen %}<p class="flash error">Order {{ ref }} was already imported on {{ seen.day }}. Saving again will count it twice.</p>{% endif %}
+<p class="muted">Check the servings: quantity ordered times servings per pack.</p>
+<form method="post">{{ m.token() }}<input type="hidden" name="count" value="{{ lines|length }}"><input type="hidden" name="ref" value="{{ ref }}">
+<div class="panel scroll"><table><thead><tr><th>In the email</th><th>Name</th><th>Goes to</th><th class="n">Servings</th></tr></thead><tbody>{% for l in lines %}{% set i = loop.index0 %}<tr><td>{{ l.name }}<small>{{ l.variant }} × {{ l.qty }}</small></td>
+<td><input name="name_{{ i }}" value="{{ l.name }}" aria-label="Name if new"></td><td><select name="target_{{ i }}" aria-label="Pantry product"><option value="new">New product</option><option value="skip">Skip this</option>{% for p in products %}<option value="{{ p.id }}" {{ 'selected' if p.id == l.match }}>{{ p.label }}</option>{% endfor %}</select></td>
+<td class="n"><input type="number" min="1" step="0.5" name="servings_{{ i }}" value="{{ l.qty * l.pack }}" aria-label="Servings"></td></tr>{% endfor %}</tbody></table></div><button class="btn big">Add to pantry</button></form>
+{% else %}<form class="panel" method="post">{{ m.token() }}<label class="field"><span>Order confirmation email</span><textarea name="email" rows="14" required placeholder="Open the email, select all, copy, and paste it here"></textarea><small>It's read on this Mac. Only the order number and items you confirm are saved.</small></label><button class="btn">Find products</button></form>{% endif %}{% endblock %}

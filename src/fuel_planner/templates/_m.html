@@ -1,0 +1,27 @@
+{% macro token() %}<input type="hidden" name="csrf" value="{{ csrf }}">{% endmacro %}
+{% macro field(label, name, value='', type='text', hint='', unit='', attrs='') %}
+<label class="field"><span>{{ label }}{% if unit %} <em>{{ unit }}</em>{% endif %}</span>
+<input name="{{ name }}" type="{{ type }}" value="{{ value if value is not none else '' }}" {% if type == 'number' %}step="any" inputmode="decimal"{% endif %} {{ attrs|safe }}>
+{% if hint %}<small>{{ hint }}</small>{% endif %}</label>{% endmacro %}
+{% macro select(label, name, options, value='') %}
+<label class="field"><span>{{ label }}</span><select name="{{ name }}">
+{% for v, t in options %}<option value="{{ v }}" {{ 'selected' if v|string == value|string }}>{{ t }}</option>{% endfor %}</select></label>{% endmacro %}
+{% macro effort(name, value=0.65) %}<label class="field"><span>Overall effort</span><select name="{{ name }}">
+{% for v, t in EFFORTS %}<option value="{{ v }}" {{ 'selected' if v|string == value|string }}>{{ t }} ({{ (v*100)|round|int }}%)</option>{% endfor %}</select></label>{% endmacro %}
+{% macro status(p) %}<span class="status {{ p.status }}">{{ {'ok':'In stock','low':'Reorder soon','out':'Out'}[p.status] }}</span>{% endmacro %}
+{% macro products(pantry, chosen=none) %}
+<div class="picks">{% for p in pantry if p.available > 0 and not p.incomplete %}
+<label class="pick"><input type="checkbox" name="product" value="{{ p.id }}" {{ 'checked' if chosen is none or p.id in chosen }}>
+<span><b>{{ p.label }}</b><small>{{ TYPES[p.type] }}, {{ p.carbs|num }} g carbs, {{ p.sodium|num }} mg sodium{% if p.caffeine %}, {{ p.caffeine|num }} mg caffeine{% endif %}. {{ p.available|num }} available</small></span></label>
+{% else %}<p class="muted">Nothing in your pantry is ready to use. <a href="{{ url_for('.product') }}">Add a product</a> with its label details and a stock count.</p>{% endfor %}</div>{% endmacro %}
+{% macro weather_fields(mode='forecast', place='', temp='', rh='') %}
+<div class="row" data-weather>{{ select('Weather', 'weather_mode', [('forecast','Use the forecast'),('manual','Enter conditions'),('indoor','Indoors')], mode) }}
+<div data-show="forecast">{{ field('Location', 'place', place, hint='Blank uses your GPX route, then your home location') }}</div>
+<div data-show="manual indoor">{{ field('Temperature', 'temp', temp, 'number', unit=u.temp) }}</div>
+<div data-show="manual indoor">{{ field('Humidity', 'rh', rh, 'number', unit='%') }}</div></div>{% endmacro %}
+{% macro carry(prefix, bottles, size, refills=0, plain=0, carbs='', multi=false) %}
+<div class="row">{{ field('Bottles you can carry', prefix ~ 'bottles', bottles, 'number', attrs='min=0 max=10 step=1') }}
+{{ field('Bottle size', prefix ~ 'bottle_size', show(size, 'volume', 1), 'number', unit=u.volume) }}
+{{ field('Full refills on the way', prefix ~ 'refills', refills, 'number', attrs='min=0 step=1') }}
+{{ field('Keep as plain water', prefix ~ 'plain', plain, 'number', unit='bottles', attrs='min=0 step=1') }}
+{% if multi %}<div data-sports="triathlon">{{ field('Carbs for this leg', prefix ~ 'carbs', carbs, 'number', unit='g/h', hint='Blank uses the main target') }}</div>{% endif %}</div>{% endmacro %}
