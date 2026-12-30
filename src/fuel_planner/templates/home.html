@@ -1,4 +1,4 @@
-{% extends 'base.html' %}{% block main %}
+{% extends 'base.html' %}{% set tab = 'home' %}{% block main %}
 {% macro step(done) %}<li class="{{ 'done' if done }}"><span class="box" aria-hidden="true">{{ '✓' if done }}</span><span>{% if done %}<span class="sr">Done: </span>{% endif %}{{ caller() }}</span></li>{% endmacro %}
 {% macro plans(items, action) %}<div class="list">{% for p in items %}<div class="item">{{ m.date(p.start_at) }}<a class="main" href="{{ url_for(action, plan_id=p.id) }}">
 <b>{{ p.title }}</b><small>{{ p.start_at|when }} · {{ SPORTS[p.sport] }} · {{ (p.totals.hours*60)|minutes }}</small></a>
@@ -13,12 +13,13 @@
 {% call step(profile.saved) %}<a href="{{ url_for('.profile') }}">Add your weight, thresholds and bottles</a>{% endcall %}
 {% call step(pantry) %}<a href="{{ url_for('.import_order') }}">Fill your pantry from an order email</a>, or <a href="{{ url_for('.add_from_feed') }}">add products by link</a>{% endcall %}
 {% call step(sweat_done) %}<a href="{{ url_for('.sweat') }}">Add a sweat test or answer a few questions</a> for personal sodium targets{% endcall %}</ul>
+<p class="muted">New here? <a href="{{ url_for('.about') }}">See how it works</a>.</p>
 {% if not pantry %}<form method="post" action="{{ url_for('.load_demo') }}">{{ m.token() }}<p>Just looking around? <button class="btn quiet">Load a demo pantry</button></p></form>{% endif %}</section>{% endif %}
-{% if month.sessions or pantry %}<dl class="tiles">
-{% if month.sessions %}<div><dt>Last 28 days</dt><dd>{{ month.sessions }} <small>session{{ 's' if month.sessions != 1 }}</small></dd><dd class="sub">{{ month.minutes|minutes }} logged</dd></div>
-<div><dt>{{ m.nut('carbs', 'Average intake') }}</dt><dd>{{ month.rate|round|int }} <small>g/h</small></dd><dd class="sub">Last 28 days</dd></div>{% endif %}
-{% if best %}<div><dt>{{ m.nut('carbs', 'Best with a happy gut') }}</dt><dd>{{ best.rate|round|int }} <small>g/h</small></dd><dd class="sub">{{ best.title }}</dd></div>{% endif %}
-{% if pantry %}<div><dt>Pantry</dt><dd>{{ ready|round(1)|num }} <small>serving{{ 's' if ready != 1 }}</small></dd><dd class="sub">Free to use in plans</dd></div>{% endif %}</dl>{% endif %}
+{% if month.sessions or pantry %}<div class="tiles">
+{% if month.sessions %}<a href="{{ url_for('.history') }}"><span class="dt">Last 28 days</span><span class="dd">{{ month.sessions }} <small>session{{ 's' if month.sessions != 1 }}</small></span><span class="dd sub">{{ month.minutes|minutes }} logged</span></a>
+<div><span class="dt">{{ m.nut('carbs', 'Average intake') }}</span><span class="dd">{{ month.rate|round|int }} <small>g/h</small></span><span class="dd sub">Last 28 days</span></div>{% endif %}
+{% if best %}<a href="{{ url_for('.plan', plan_id=best.plan_id) }}"><span class="dt">{{ m.nut('carbs', 'Best with a happy gut') }}</span><span class="dd">{{ best.rate|round|int }} <small>g/h</small></span><span class="dd sub">{{ best.title }}</span></a>{% endif %}
+{% if pantry %}<a href="{{ url_for('.pantry') }}"><span class="dt">Pantry</span><span class="dd">{{ ready|round(1)|num }} <small>serving{{ 's' if ready != 1 }}</small></span><span class="dd sub">Free to use in plans</span></a>{% endif %}</div>{% endif %}
 <div class="board"><div>
 {% if to_log %}<section><h2>Ready to log</h2>{{ plans(to_log, '.log_plan') }}</section>{% endif %}
 {% if upcoming|length > 1 %}<section><h2>Coming up</h2>{{ plans(upcoming[1:], '.plan') }}</section>{% endif %}

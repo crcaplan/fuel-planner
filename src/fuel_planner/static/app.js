@@ -96,6 +96,9 @@ document.querySelectorAll('[data-product]').forEach(form => {
 });
 document.querySelectorAll('[data-confirm]').forEach(f =>
   f.addEventListener('submit', e => { if (!confirm(f.dataset.confirm)) e.preventDefault(); }));
+// Links to the folded plan open it.
+const unfold = () => { const d = location.hash === '#plan' && document.getElementById('plan'); if (d) { d.open = true; d.scrollIntoView(); } };
+addEventListener('hashchange', unfold); unfold();
 document.querySelectorAll('[data-print]').forEach(b => b.addEventListener('click', () => print()));
 const tip = document.getElementById('tip');
 document.querySelectorAll('.chart').forEach(svg => {

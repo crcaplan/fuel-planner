@@ -1,5 +1,5 @@
-{% extends 'base.html' %}{% block title %}{{ p.name or 'Enter a label' }}{% endblock %}{% block main %}
-<h1>{{ 'Edit product' if product_id else 'Enter a label' }}</h1>{% if p.label_note %}<p class="flash error">{{ p.label_note }}</p>{% endif %}
+{% extends 'base.html' %}{% set tab = 'pantry' %}{% block title %}{{ p.name or 'Enter a label' }}{% endblock %}{% block main %}
+{{ m.top(p.name if product_id else 'Enter a label', 'Change the label, the count or how strong you mix it.' if product_id else 'For anything you bought somewhere else. Copy the numbers from the package.', [('Pantry', url_for('.pantry'))]) }}{% if p.label_note %}<p class="flash error">{{ p.label_note }}</p>{% endif %}
 <form method="post" data-product>{{ m.token() }}<section class="panel"><div class="row">{{ m.field('Name', 'name', p.name, hint='Flavors with the same name are grouped', attrs='required') }}{{ m.field('Flavor', 'flavor', p.flavor) }}{{ m.field('Brand', 'brand', p.brand, hint='Optional') }}{{ m.select('Type', 'type', TYPES.items()|list, p.type) }}</div>
 <div data-mix>{{ m.segments('How does it come?', 'bag', [('','Single packets or tablets'),('yes','Bag or tub of powder')], p.bag) }}</div>
 <div data-bag="yes"><h2>On the bag</h2><p class="muted">Copy these from the label. Everything below is for one label serving, and plans turn it into scoops.</p>

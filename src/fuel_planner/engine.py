@@ -300,7 +300,9 @@ def build_plan(inputs, profile, products, tests):
                 f"Sodium comes to {sodium:.0f} mg{place} against a target near {sodium_target:.0f} mg. "
                 "An electrolyte mix or capsule would close the gap."})
         if per_hour > 60:
-            single = {p["label"] for p in usable if used.get(p["id"]) and p["carbs"] and p["dual_source"] != "yes"}
+            # A salt mix with a gram or two of carbs isn't where the carbs come from.
+            single = {p["label"] for p in usable if used.get(p["id"]) and p["dual_source"] != "yes"
+                      and used[p["id"]] * (p["carbs"] or 0) >= 10}
             if single:
                 warnings.append({"kind": "text", "text":
                     "Above 60 g/h, most people need products that combine glucose and fructose. "

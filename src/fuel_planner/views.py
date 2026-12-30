@@ -5,11 +5,12 @@ from pathlib import Path
 
 from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, url_for
 
-from . import db, feed, sweat as sweat_model, units, weather, workouts
+from . import db, engine, feed, recovery, sweat as sweat_model, units, weather, workouts
 from .chart import history_chart, profile_chart
 from .engine import build_plan
 
 bp = Blueprint("main", __name__)
+REPO = "https://github.com/crcaplan/fuel-planner"
 TYPES = {"gel": "Gel", "chew": "Chews", "solid": "Bar or solid", "drink": "Carb drink mix",
          "electrolyte": "Electrolyte mix", "capsule": "Salt capsule or chew", "recovery": "Recovery"}
 EFFORTS = [(0.55, "Recovery"), (0.65, "Endurance"), (0.75, "Steady / long-course race"), (0.83, "Tempo"),
@@ -28,7 +29,7 @@ class FormError(ValueError):
 
 @bp.app_context_processor
 def constants():
-    return {"TYPES": TYPES, "EFFORTS": EFFORTS, "SPORTS": SPORTS, "ENERGY": ENERGY, "GUT": GUT, "SOURCES": SOURCES}
+    return {"TYPES": TYPES, "EFFORTS": EFFORTS, "SPORTS": SPORTS, "ENERGY": ENERGY, "GUT": GUT, "SOURCES": SOURCES, "REPO": REPO}
 
 
 def num(name, label=None, lo=0, hi=1e6, default=None, kind=None, required=False):
@@ -106,6 +107,13 @@ def home():
                            to_log=[p for p in plans if p["start_at"] < now], pantry=pantry,
                            reorder=[f for f in db.families(pantry) if f["status"] != "ok"], recent=logs[:4],
                            tests=db.one("SELECT COUNT(*) n FROM sweat_tests")["n"])
+
+
+@bp.get("/about")
+def about():
+    # The numbers come from the engine, so this page can't drift from what plans really do.
+    return render_template("about.html", E=engine, R=recovery, SOURCE=sweat_model.SOURCE, pantry=db.pantry(),
+                           carbs={"short": engine.suggest_carbs(1, 0.7), "long": engine.suggest_carbs(4, 0.7)})
 
 
 @bp.post("/setup/<action>")
@@ -248,8 +256,9 @@ def plan(plan_id):
     p = load_plan(plan_id)
     charts = [profile_chart(spec["segments"], leg["events"])
               for spec, leg in zip(p["inputs"]["legs"], p["result"]["legs"])]
-    return render_template("plan.html", plan=p, charts=charts, pantry=db.pantry(plan_id),
-                           log=db.one("SELECT id FROM logs WHERE plan_id = ?", (plan_id,)))
+    log = next((r for r in history_rows() if r["plan_id"] == plan_id), None)
+    stage = "results" if log else "log" if p["start_at"] < datetime.now().isoformat() else "session"
+    return render_template("plan.html", plan=p, charts=charts, pantry=db.pantry(plan_id), log=log, stage=stage)
 
 
 @bp.post("/plans/<int:plan_id>/adjust")
@@ -727,7 +736,8 @@ def sweat():
             return redirect(url_for(".sweat"))
         except FormError as exc:
             flash(str(exc), "error")
-    return render_template("sweat.html", QUESTIONS=sweat_model.QUESTIONS, SOURCE=sweat_model.SOURCE, **sodium_status(), tests=db.rows("SELECT * FROM sweat_tests ORDER BY date DESC"),
+    return render_template("sweat.html", QUESTIONS=sweat_model.QUESTIONS, SOURCE=sweat_model.SOURCE, **sodium_status(), tests=db.rows("""SELECT s.*, l.plan_id FROM sweat_tests s LEFT JOIN logs l ON l.id = s.log_id
+                                            ORDER BY s.date DESC"""),
                            form=request.form, today=date.today().isoformat())
 
 

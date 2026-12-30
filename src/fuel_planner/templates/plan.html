@@ -1,11 +1,13 @@
-{% extends 'base.html' %}{% block title %}{{ plan.title }}{% endblock %}{% block main %}
+{% extends 'base.html' %}{% set tab = 'history' if log else 'home' %}{% block title %}{{ plan.title }}{% endblock %}{% block main %}
 {% set t = plan.result.totals %}{% set wx = plan.inputs.weather %}
-<div class="head"><div><h1>{{ plan.title }}</h1><p class="muted">{{ plan.start_at|when }} · {{ SPORTS[plan.sport] }} · {{ (t.hours*60)|minutes }} · {{ (t.intensity*100)|round|int }}% average intensity</p></div>
-<div class="acts"><button class="btn quiet" type="button" data-print>Print</button><a class="btn" href="{{ url_for('.log_plan', plan_id=plan.id) }}">{{ 'Edit log' if log else 'Log how it went' }}</a></div></div>
-{% set per = t.fuel_hours or 1 %}{% set cap = profile.caffeine_cap or 3 * profile.weight_kg %}
+{% call m.top(plan.title, plan.start_at|when ~ ' · ' ~ SPORTS[plan.sport] ~ ' · ' ~ (t.hours*60)|minutes ~ ' · ' ~ (t.intensity*100)|round|int ~ '% average intensity', [('History', url_for('.history'))] if log else [('Home', url_for('.home'))]) %}<button class="btn quiet" type="button" data-print>Print</button><a class="btn{{ ' quiet' if stage != 'log' }}" href="{{ url_for('.log_plan', plan_id=plan.id) }}">{{ 'Edit log' if log else 'Log how it went' }}</a>{% endcall %}
+{{ m.journey(stage, plan.id) }}
+{% if log %}<section class="panel lift"><h2>How it went <small>{{ log.minutes|minutes }}</small></h2>{{ m.outcome(log) }}</section>
+<details class="fold" id="plan"><summary><h2>The plan</h2></summary>{% endif %}
+{% set per = t.fuel_hours or 1 %}{% set cap = [profile.caffeine_cap or 9999, 3 * profile.weight_kg]|min %}
 <dl class="stats">{% call m.stat('carbs', 'Carbs', t.carbs_per_hour|round|int, 'g/h', t.carbs_per_hour, t.target_per_hour) %}{{ t.carbs|round|int }} g total, target {{ t.target_per_hour|round|int }} g/h{% endcall %}
 {% call m.stat('fluid', 'Fluid', show(t.fluid_ml / per, 'volume'), u.volume ~ '/h', t.fluid_ml, t.fluid_target) %}{{ show(t.fluid_ml, 'volume') }} {{ u.volume }} total{% if t.fluid_target %}, target {{ show(t.fluid_target, 'volume') }}{% endif %}{% endcall %}
-{% call m.stat('sodium', 'Sodium', (t.sodium / per)|round|int, 'mg/h', t.sodium, t.sodium_target) %}{{ t.sodium|round|int }} mg total{% if t.sodium_target %}, target {{ t.sodium_target|round|int }}{% endif %}{% if t.sodium_from %}. Based on {{ t.sodium_from }}{% endif %}{% endcall %}
+{% call m.stat('sodium', 'Sodium', (t.sodium / per)|round|int, 'mg/h', t.sodium, t.sodium_target) %}{{ t.sodium|round|int }} mg total{% if t.sodium_target %}, target {{ t.sodium_target|round|int }}{% endif %}{% if t.sodium_from %}. Based on <a href="{{ url_for('.sweat') }}">{{ t.sodium_from }}</a>{% endif %}{% endcall %}
 {% call m.stat('caffeine', 'Caffeine', t.caffeine|round|int, 'mg', t.caffeine, cap) %}Whole session, limit {{ cap|round|int }} mg{% endcall %}</dl>
 {% if wx.note %}<p class="flash error">{{ wx.note }}</p>{% endif %}
 {% if plan.result.warnings %}<ul class="warn">{% for w in plan.result.warnings %}<li>{% if w.kind == 'fluid' %}You can carry {{ show(w.short_ml, 'volume') }} {{ u.volume }} less than you should drink{{ w.leg }}. Plan {{ w.refills if w.refills > 0 else 1 }} more bottle{{ 's' if w.refills > 1 }} or refills.{% else %}{{ w.text }}{% endif %}</li>{% endfor %}</ul>{% endif %}
@@ -25,6 +27,7 @@
 {% if r['items'] %}<h3>From your pantry</h3><ul class="pack">{% for i in r['items'] %}<li><b>{{ i.n|num }}</b> {{ i.unit }}{{ 's' if i.n != 1 }} <span>{{ i.name }}</span>{% if i.water_ml %} in {{ show(i.water_ml, 'volume') }} {{ u.volume }} of water{% endif %}<small class="nuts muted">{{ m.nut('carbs', (i.n * i.carbs)|round|int ~ ' g carbs') }} {{ m.nut('protein', (i.n * i.protein)|round|int ~ ' g protein') }} {{ m.nut('sodium', (i.n * i.sodium)|round|int ~ ' mg sodium') }}</small></li>{% endfor %}</ul>{% endif %}
 {% if r.foods %}<h3>{{ 'To make up the rest, any one of these comes close' if r['items'] else 'Any one of these comes close' }}</h3><ul class="foods">{% for f in r.foods %}<li>{{ f.name }}<small class="nuts muted">{{ m.nut('carbs', 'about ' ~ f.carbs ~ ' g carbs') }} {{ m.nut('protein', 'about ' ~ f.protein ~ ' g protein') }}</small></li>{% endfor %}</ul>{% endif %}
 <p class="muted fine">Drink the fluid steadily over about two hours. It covers what you're likely to have left to replace, so go by thirst if it feels like too much. Salty food or your next meal usually covers the sodium.</p></section>{% endif %}
+{% if log %}</details>{% endif %}
 {% if plan.status == 'planned' %}<details class="panel noprint"><summary>Adjust this plan</summary><form method="post" action="{{ url_for('.adjust_plan', plan_id=plan.id) }}">{{ m.token() }}
 <div class="row">{{ m.field('Name', 'title', plan.title) }}{{ m.field('Start', 'start_at', plan.start_at[:16], 'datetime-local') }}
 {{ m.field('Carb target', 'carbs', plan.inputs.carbs_per_hour|num if plan.inputs.carbs_per_hour is not none else '', 'number', 'Suggested: ' ~ t.suggested ~ ' g/h', 'g/h') }}

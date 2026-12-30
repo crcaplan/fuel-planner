@@ -3,13 +3,13 @@
 <title>{% block title %}Home{% endblock %} · Fuel Planner</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">{# Browsers cache icons hard: raise v when the artwork changes. #}<link rel="icon" href="/favicon.ico?v=2" sizes="48x48"><link rel="icon" href="{{ url_for('static', filename='icon.svg', v=2) }}" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2">
 <script src="{{ url_for('static', filename='app.js') }}" defer></script></head><body>
-<header><div class="wrap"><a class="brand" href="{{ url_for('.home') }}">Fuel Planner<i>.</i></a><nav aria-label="Main">
-{% for ep, t in [('home','Home'),('pantry','Pantry'),('history','History'),('sweat','Sweat tests'),('profile','Profile')] %}
-<a href="{{ url_for('.' ~ ep) }}" {{ 'aria-current=page' if request.endpoint == 'main.' ~ ep }}>{{ t }}</a>{% endfor %}</nav>
-<a class="btn" href="{{ url_for('.new_plan') }}">New plan</a></div></header>
+<header><div class="wrap"><a class="brand" href="{{ url_for('main.home') }}">Fuel Planner<i>.</i></a><nav aria-label="Main">
+{% for ep, t in [('home','Home'),('pantry','Pantry'),('history','History'),('sweat','Sweat'),('profile','Profile'),('about','About')] %}
+<a href="{{ url_for('main.' ~ ep) }}" {{ 'aria-current=page' if request.endpoint == 'main.' ~ ep else 'aria-current=true' if tab == ep }}>{{ t }}</a>{% endfor %}</nav>
+<a class="btn" href="{{ url_for('main.new_plan') }}">New plan</a></div></header>
 {% set flashes = get_flashed_messages(with_categories=true) %}<main class="wrap">
 <div class="toasts" role="status">{% for cat, msg in flashes if cat != 'error' %}<div class="flash toast"><span>{{ msg }}</span></div>{% endfor %}</div>
 {% for cat, msg in flashes if cat == 'error' %}<p class="flash error" role="alert">{{ msg }}</p>{% endfor %}
 {% block main %}{% endblock %}</main>
-<footer class="wrap">Targets are general sports-nutrition estimates, not medical advice. Try any plan in training before racing on it.</footer>
+<footer class="wrap"><nav aria-label="Footer"><a href="{{ url_for('main.about') }}">About</a><a href="{{ REPO }}" target="_blank" rel="noopener noreferrer">GitHub</a></nav>Targets are general sports-nutrition estimates, not medical advice. Try any plan in training before racing on it.</footer>
 <div id="tip" hidden></div></body></html>

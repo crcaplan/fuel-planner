@@ -1,4 +1,4 @@
-{% extends 'base.html' %}{% block title %}Profile{% endblock %}{% block main %}<h1>Profile</h1>
+{% extends 'base.html' %}{% set tab = 'profile' %}{% block title %}Profile{% endblock %}{% block main %}{{ m.top('Profile', 'Your numbers. Every plan is worked out from these.') }}
 <form class="inline" method="post" action="{{ url_for('.set_units') }}">{{ m.token() }}Units: <b>{{ profile.units }}</b><button class="link" name="units" value="{{ 'metric' if profile.units == 'imperial' else 'imperial' }}">Switch to {{ 'metric' if profile.units == 'imperial' else 'imperial' }}</button></form>
 <form method="post">{{ m.token() }}{% if not profile.saved %}<p class="flash info">These are placeholder values. Replace them with yours.</p>{% endif %}
 <section class="panel"><h2>You</h2><div class="row">{{ m.field('Weight', 'weight', show(profile.weight_kg,'weight',1), 'number', unit=u.weight) }}{{ m.field('Home location', 'place', profile.place, hint='City, or city and state. Used for the forecast') }}{{ m.field('Caffeine limit', 'caffeine_cap', profile.caffeine_cap|num, 'number', '0 uses 3 mg per kg of body weight', 'mg per session') }}</div></section>

@@ -1,6 +1,5 @@
-{% extends 'base.html' %}{% import '_items.html' as it %}{% block title %}Import an order{% endblock %}{% block main %}<h1>Import an order</h1>
+{% extends 'base.html' %}{% set tab = 'pantry' %}{% import '_items.html' as it %}{% block title %}Import an order{% endblock %}{% block main %}{{ m.top('Import an order', 'Check this against your box. Nothing is saved until you press Add to pantry.' if lines else 'Paste an order or shipping email from The Feed, and each item is added with its label and count.', [('Pantry', url_for('.pantry'))]) }}
 {% if lines %}{% if seen %}<p class="flash error">You imported an order with these same items on {{ seen.day }}. Adding it again will count them twice.</p>{% endif %}
-<p class="lead">Check this against your box. Nothing is saved until you press Add to pantry.</p>
 {% set ns = namespace(i=0) %}{% set found = lines|selectattr('items')|list %}{% set unknown = lines|selectattr('status','equalto','unknown')|list %}{% set gear = lines|selectattr('status','equalto','gear')|list %}
 {% if unknown %}<form class="panel need" method="post" data-busy="Checking The Feed…">{{ m.token() }}<input type="hidden" name="email" value="{{ email }}"><h2>Couldn't match {{ unknown|length }}</h2>
 <p>These won't be added. Paste the product's link and look again, or add them by hand later.</p>

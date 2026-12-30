@@ -3,7 +3,8 @@ import secrets
 from datetime import datetime
 from pathlib import Path
 
-from flask import Flask, abort, request, session
+from flask import Flask, abort, render_template, request, session
+from werkzeug.exceptions import HTTPException, SecurityError
 
 from . import db, units
 from .workouts import fmt_minutes
@@ -59,6 +60,15 @@ def create_app(data_dir=None):
     @app.template_filter("month")
     def month(iso):
         return f"{datetime.fromisoformat(iso):%b}"
+
+    @app.errorhandler(HTTPException)
+    def error_page(exc):
+        if isinstance(exc, SecurityError) or exc.code is None or exc.code < 400:
+            return exc  # an untrusted address gets no page at all
+        title = {404: "Page not found", 413: "That file is too big"}.get(exc.code, "That didn't work")
+        text = {404: "It may have been deleted, or the address has a typo.",
+                413: "Files can be up to 25 MB."}.get(exc.code, exc.description)
+        return render_template("error.html", title=title, text=text), exc.code
 
     from .views import bp
     app.register_blueprint(bp)

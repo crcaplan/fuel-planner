@@ -1,0 +1,25 @@
+{% extends 'base.html' %}{% set tab = 'about' %}{% block title %}About{% endblock %}{% block main %}
+{{ m.top('About', 'Fuel Planner works out what to eat and drink during bike rides, runs and triathlons, using the products you already own.') }}
+<section><h2>How it works</h2><ol class="how">
+<li class="panel"><h3>Stock your pantry</h3><p>Paste an order email from The Feed, add products by link, or type in a label. Each flavor and bag of powder keeps its own count.</p><a href="{{ url_for('.pantry') }}">Open the pantry</a></li>
+<li class="panel"><h3>Plan a session</h3><p>Add a workout file, a GPX route or just a duration. You get bottle recipes, an eating schedule and a packing list.</p><a href="{{ url_for('.new_plan') }}">Make a plan</a></li>
+<li class="panel"><h3>Log how it went</h3><p>Record what you had and how your energy and gut felt. What you used comes out of the pantry.</p><a href="{{ url_for('.home') }}">See what's ready to log</a></li>
+<li class="panel"><h3>Learn what works</h3><p>Compare plans with what happened, and see how many carbs per hour your gut handles well.</p><a href="{{ url_for('.history') }}">Look at your history</a></li></ol>
+{% if not pantry %}<p>To look around first, <a href="{{ url_for('.pantry') }}">load the demo pantry</a>. You can remove it in one click.</p>{% endif %}</section>
+<section><h2>Make it yours</h2><p class="lead">Two short stops make every plan more accurate: your <a href="{{ url_for('.profile') }}">weight, thresholds and bottles</a>, and a <a href="{{ url_for('.sweat') }}">sweat test or the quick sodium questions</a>. Until then, plans assume an average athlete.</p></section>
+<section class="panel"><h2>Where the targets come from</h2><dl class="why">
+<div><dt>{{ m.nut('carbs') }}</dt><dd>From {{ carbs.short }} g an hour for sessions around an hour to {{ carbs.long }} g for long ones, less when it's easy and more when it's hard. You can set your own number.</dd></div>
+<div><dt>{{ m.nut('fluid') }}</dt><dd>Your sweat rate, adjusted for heat, humidity and effort. Plans replace {{ (E.MIN_REPLACE * 100)|int }} to {{ (E.MAX_REPLACE * 100)|int }}% of it on longer sessions, never all of it, and aim to keep weight loss near {{ (E.MAX_LOSS * 100)|int }}%.</dd></div>
+<div><dt>{{ m.nut('sodium') }}</dt><dd>The salt in your sweat, matched to how much you'll drink. It comes from a sweat test, your answers to a few questions, or an average of {{ E.DEFAULT_SODIUM }} mg per liter.</dd></div>
+<div><dt>{{ m.nut('caffeine') }}</dt><dd>Saved for the second half of the session, and capped at {{ E.CAFFEINE_PER_KG }} mg per kg of body weight or your own lower limit.</dd></div>
+<div><dt>{{ m.nut('protein', 'Recovery') }}</dt><dd>If you ask for it, about {{ R.CARBS }} g of carbs and {{ R.PROTEIN }} g of protein per kg of body weight in the first hour or two, with fluid to replace what you lost.</dd></div></dl>
+<p class="muted fine">Recovery follows the <a href="https://jissn.biomedcentral.com/articles/10.1186/s12970-017-0189-4" target="_blank" rel="noopener noreferrer">ISSN position stand on nutrient timing</a>. The sodium questions follow the <a href="{{ SOURCE }}" target="_blank" rel="noopener noreferrer">sodium chart</a> by sports dietitian Meghann Featherstun, with this app's own scoring. The rest are common rules of thumb in endurance nutrition.</p></section>
+<div class="board"><section class="panel"><h2>What it can't do</h2><ul>
+<li>It gives estimates, not medical advice. Talk to a doctor or dietitian if you have a health condition, are pregnant, or were told to limit salt or caffeine.</li>
+<li>It can't know how your stomach will react. Try any plan in training before a race, and build up to high carb intakes slowly.</li>
+<li>Labels from The Feed can be wrong or out of date. The package always wins.</li></ul></section>
+<section class="panel"><h2>Your data</h2><ul>
+<li>Everything is saved on this computer. There's no account and no tracking.</li>
+<li>For a forecast, Open-Meteo gets the place you typed or a rounded route start (within about 1 km), and the date.</li>
+<li>When you look up products, The Feed gets requests for its public product pages. Your order email is never sent.</li></ul></section></div>
+<p class="muted">Fuel Planner is an open-source project. The code is <a href="{{ REPO }}" target="_blank" rel="noopener noreferrer">on GitHub</a>. It isn't affiliated with The Feed, Featherstone Nutrition or any brand it mentions.</p>{% endblock %}

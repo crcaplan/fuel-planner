@@ -13,6 +13,18 @@
 {% macro rate(label, name, words, value='') %}
 <fieldset class="field segs rate"><legend>{{ label }}</legend><div class="choices">{% for t in words %}<label><input type="radio" name="{{ name }}" value="{{ loop.index }}" {{ 'checked' if loop.index|string == value|string }}><span><b>{{ loop.index }}</b>{{ t }}</span></label>{% endfor %}
 <label><input type="radio" name="{{ name }}" value="" {{ 'checked' if not value }}><span>Skip</span></label></div></fieldset>{% endmacro %}
+{# Every page opens the same way: where it sits, its name, what it's for, and what you can do. #}
+{% macro top(title, lead='', trail=[]) %}<div class="top">{% if trail %}<nav class="trail" aria-label="Breadcrumb">{% for name, url in trail %}<a href="{{ url }}">{{ name }}</a>{% endfor %}</nav>{% endif %}
+<div class="head"><div><h1>{{ title }}</h1>{% if lead %}<p class="lead">{{ lead }}</p>{% endif %}</div>{% if caller %}<div class="acts">{{ caller() }}</div>{% endif %}</div></div>{% endmacro %}
+{# One session from plan to results, shown on each of its pages. #}
+{% macro journey(stage, plan_id) %}{% set names = ['plan', 'session', 'log', 'results'] %}{% set at = names.index(stage) %}<ol class="journey noprint" aria-label="Progress of this session">{% for key, text in [('plan','Planned'),('session','Do the session'),('log','Log it'),('results','Results')] %}
+<li class="{{ 'done' if loop.index0 < at }}" {{ 'aria-current=step' if loop.index0 == at }}>{% if key == 'log' and at >= 1 %}<a href="{{ url_for('main.log_plan', plan_id=plan_id) }}">{{ text }}</a>{% elif key == 'plan' or key == 'results' and at == 3 %}<a href="{{ url_for('main.plan', plan_id=plan_id) }}{{ '#plan' if key == 'plan' and at == 3 }}">{{ text }}</a>{% else %}<span>{{ text }}</span>{% endif %}</li>{% endfor %}</ol>{% endmacro %}
+{% macro outcome(r) %}{% set t = r.totals %}<dl class="stats inner">{% call stat('carbs', 'Carbs', r.rate|round|int, 'g/h', r.rate, t.carbs_per_hour) %}Planned {{ t.carbs_per_hour|round|int }} g/h. Had {{ r.carbs|round|int }} of {{ t.carbs|round|int }} g{% endcall %}
+{% call stat('fluid', 'Fluid', show(r.fluid_ml, 'volume'), u.volume, r.fluid_ml, t.fluid_ml) %}Planned {{ show(t.fluid_ml, 'volume') }} {{ u.volume }}{% endcall %}
+{% call stat('sodium', 'Sodium', r.sodium|round|int, 'mg', r.sodium, t.sodium) %}Planned {{ t.sodium|round|int }} mg{% endcall %}
+{% call stat('caffeine', 'Caffeine', r.caffeine|round|int, 'mg', r.caffeine, t.caffeine) %}Planned {{ t.caffeine|round|int }} mg{% endcall %}</dl>
+{% if r.rpe or r.energy or r.gut or r.symptoms %}<p class="scores">{% if r.rpe %}<span class="score"><span>Effort</span><b>{{ r.rpe }}/10</b></span>{% endif %}{{ score('Energy', r.energy, ENERGY) }}{{ score('Gut', r.gut, GUT) }}{% for s in r.symptoms.split(', ') if s %}<span class="tag trouble">{{ s }}</span>{% endfor %}</p>{% endif %}
+{% if r.notes %}<p class="quote">{{ r.notes }}</p>{% endif %}{% if r['items'] %}<p class="muted fine">{% for i in r['items'] %}{{ i.n|num }} × {{ i.name }}{{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}{% endmacro %}
 {% macro status(p) %}<span class="status {{ p.status }}">{{ {'ok':'In stock','low':'Reorder soon','out':'Out'}[p.status] }}</span>{% endmacro %}
 {% macro left(p, n) %}{% if p.bag_servings %}{{ n|round(1)|num }} serving{{ 's' if n|round(1) != 1 }} left{% else %}{{ n|num }} available{% endif %}{% endmacro %}
 {# Each nutrient keeps one color everywhere. `kind` is carbs, fluid, sodium or caffeine. #}

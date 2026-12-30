@@ -827,3 +827,48 @@ def test_a_doubtful_bag_does_not_hide_the_rest_of_a_pack(shopper, monkeypatch):
     assert [n for _, n in items] == [1, 6] and "Acme Big Mix: The Feed gives two" in problem
     items, _, problem = feed.contents(page, page["variants"][1], shop)
     assert not items and "by its own link" in problem
+
+
+# --- Getting around ------------------------------------------------------------------------
+
+def test_about_page_uses_the_real_numbers(client):
+    r = client.get("/about")
+    assert r.status_code == 200 and 'aria-current=page>About' in r.text
+    assert f"average of {engine.DEFAULT_SODIUM} mg" in r.text and f"about {recovery.CARBS} g of carbs" in r.text
+    assert "load the demo pantry" in r.text
+    add_products(client)
+    assert "load the demo pantry" not in client.get("/about").text
+
+
+def test_every_page_says_where_it_sits(client):
+    add_products(client)
+    day = (datetime.now() + timedelta(days=1)).strftime("%Y-%m-%dT08:00")
+    client.send("/plans/new", sport="cycling", start_at=day, bike_minutes="120", carbs="60", product=["1", "3"], weather_mode="indoor")
+    for url, tab in {"/pantry/add": "Pantry", "/pantry/import": "Pantry", "/pantry/1": "Pantry", "/plans/1": "Home", "/plans/1/log": "Home"}.items():
+        text = client.get(url).text
+        assert f"aria-current=true>{tab}<" in text and 'aria-label="Breadcrumb"' in text, url
+
+
+def test_a_session_keeps_one_page_from_plan_to_results(client):
+    add_products(client)
+    day = (datetime.now() + timedelta(days=1)).strftime("%Y-%m-%dT08:00")
+    client.send("/plans/new", sport="cycling", start_at=day, bike_minutes="120", carbs="60", product=["1", "3"], weather_mode="indoor")
+    before = client.get("/plans/1").text
+    assert "How it went" not in before and 'id="plan"' not in before
+    after = client.send("/plans/1/log", minutes="120", fluid="40", used_1="2", gut="4").text   # lands on the results
+    assert "How it went" in after and "4/5" in after and 'id="plan"' in after and "Pack this" in after
+    assert "aria-current=true>History<" in after
+
+
+def test_missing_page_keeps_the_menu(client):
+    r = client.get("/plans/99")
+    assert r.status_code == 404 and "Page not found" in r.text and "Go to Home" in r.text
+    assert "<nav" not in client.get("/", headers={"Host": "evil.example"}).text
+
+
+def test_salt_mix_is_not_blamed_for_single_source_carbs(client):
+    add_products(client)
+    client.send("/pantry/new", name="Salty", type="electrolyte", carbs="1", sodium="1000", stock="6", serving_unit="packet")
+    day = (datetime.now() + timedelta(days=1)).strftime("%Y-%m-%dT08:00")
+    text = client.send("/plans/new", sport="cycling", start_at=day, bike_minutes="180", carbs="80", product=["1", "2", "3", "4"], weather_mode="indoor").text
+    assert "Not marked that way: Salty" not in text and ", Salty." not in text

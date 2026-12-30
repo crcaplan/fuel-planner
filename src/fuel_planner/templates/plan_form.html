@@ -1,5 +1,5 @@
-{% extends 'base.html' %}{% block title %}New plan{% endblock %}{% block main %}
-<h1>New plan</h1>{% set f = form %}
+{% extends 'base.html' %}{% set tab = 'new' %}{% block title %}New plan{% endblock %}{% block main %}
+{{ m.top('New plan', 'Four quick steps: the session, the workout, the weather and what to eat.', [('Home', url_for('.home'))]) }}{% set f = form %}
 <form method="post" enctype="multipart/form-data" data-plan data-steps data-start="{{ 1 if f else 0 }}">{{ m.token() }}
 <section class="panel" data-step="Session"><h2>What are you doing?</h2>
 {{ m.segments('Sport', 'sport', [('cycling','Cycling'),('running','Running'),('triathlon','Triathlon or brick')], f.get('sport','cycling')) }}

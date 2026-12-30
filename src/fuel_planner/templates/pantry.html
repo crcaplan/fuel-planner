@@ -1,5 +1,5 @@
-{% extends 'base.html' %}{% block title %}Pantry{% endblock %}{% block main %}
-<div class="head"><h1>Pantry</h1><div class="acts"><a class="btn quiet" href="{{ url_for('.add_from_feed') }}">Add a product</a><a class="btn" href="{{ url_for('.import_order') }}">Import an order</a></div></div>
+{% extends 'base.html' %}{% set tab = 'pantry' %}{% block title %}Pantry{% endblock %}{% block main %}
+{% call m.top('Pantry', 'What you have on hand. Plans draw from it, and logging a session takes out what you used.') %}<a class="btn quiet" href="{{ url_for('.add_from_feed') }}">Add a product</a><a class="btn" href="{{ url_for('.import_order') }}">Import an order</a>{% endcall %}
 {% set demo = families|map(attribute='flavors')|sum(start=[])|selectattr('demo')|list %}
 {% if demo %}<form class="panel demo" method="post" action="{{ url_for('.remove_demo') }}" data-confirm="Remove the demo products? Plans you made with them will stay, but can’t be updated with those products.">{{ m.token() }}<span>{{ demo|length }} demo items are in your pantry. Remove them when you’re ready to add your own.</span><button class="btn quiet">Remove demo items</button></form>{% endif %}
 {% if families %}{% set all = families|map(attribute='flavors')|sum(start=[]) %}{% set low = families|rejectattr('status','equalto','ok')|list|length %}
