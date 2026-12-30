@@ -440,6 +440,12 @@ def test_forecast_failure_still_makes_a_plan(client, monkeypatch):
     assert "service is down" in r.text and "Pack this" in r.text
 
 
+def test_icons_are_served(client):
+    links = re.findall(r'<link rel="(?:apple-touch-)?icon" href="([^"]+)"', client.get("/").text)
+    links += ["/favicon.ico", "/apple-touch-icon.png", "/apple-touch-icon-precomposed.png"]
+    assert len(links) == 6 and all(client.get(u).mimetype.startswith("image/") for u in links)
+
+
 def test_security_basics(client):
     assert client.post("/pantry/new", data={"name": "x"}).status_code == 400
     assert client.get("/", headers={"Host": "evil.example"}).status_code == 400
@@ -542,3 +548,38 @@ def test_delete_buttons(client):
     assert 'aria-label="Delete Cycling on Jun 1"' in client.get("/").text
     assert '<button class="btn danger">Delete plan</button>' in client.get("/plans/1").text
     assert "Plan deleted." in client.send("/plans/1/delete").text
+
+
+def test_labels_name_the_maker_once():
+    def label(brand, name, flavor="", sku=""):
+        return db.label({"brand": brand, "name": name, "flavor": flavor, "sku": sku})
+    assert label("Science in Sport", "SiS Beta Fuel Gel", "Orange", "x") == "SiS Beta Fuel Gel, Orange"
+    assert label("Maurten", "Maurten Drink Mix", "Drink Mix 320", "x") == "Maurten Drink Mix 320"
+    assert label("Acme", "Gel", "Lime") == "Acme Gel, Lime"
+    assert label("", "Gel") == "Gel"
+    assert label("LMNT", "LMNT", "Watermelon Salt", "x") == "LMNT, Watermelon Salt"
+
+
+def test_dashboard_and_history_figures(client):
+    assert "No upcoming plans" in client.get("/").text and "No sessions yet" in client.get("/history").text
+    add_products(client)
+    day = (datetime.now() - timedelta(days=2)).strftime("%Y-%m-%dT08:00")
+    client.send("/plans/new", sport="cycling", start_at=day, bike_minutes="120", carbs="60", product=["1", "2"], weather_mode="indoor")
+    assert "Ready to log" in client.get("/").text
+    client.send("/plans/1/log", minutes="120", fluid="40", used_1="4", energy="5", gut="4", symptom="Thirst")
+    home = client.get("/").text
+    assert "Ready to log" not in home and "2h 00m logged" in home and '50 <small>g/h</small>' in home   # 4 gels of 25 g in 2 h
+    history = client.get("/history").text
+    assert "<b>4/5</b> minor" in history and "strong throughout" in history and "Highest with a happy gut" in history
+    tomorrow = (datetime.now() + timedelta(days=1)).strftime("%Y-%m-%dT08:00")
+    client.send("/plans/new", sport="cycling", start_at=tomorrow, bike_minutes="60", weather_mode="indoor")
+    assert "Next session · tomorrow" in client.get("/").text
+
+
+def test_failed_plan_keeps_what_you_typed(client):
+    add_products(client)
+    r = client.send("/plans/new", sport="cycling", start_at="2099-06-01T08:00", bike_bottle_size="21", product="2", weather_mode="indoor")
+    assert r.status_code == 400 and 'role="alert"' in r.text and 'data-start="1"' in r.text
+    assert 'name="bike_bottle_size" type="number" value="21"' in r.text
+    assert re.findall(r'name="product" value="(\d)" (checked)?', r.text) == [("1", ""), ("2", "checked")]
+    assert re.search(r'value="indoor" checked', r.text)

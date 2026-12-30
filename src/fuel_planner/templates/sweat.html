@@ -1,6 +1,6 @@
 {% extends 'base.html' %}{% block title %}Sweat tests{% endblock %}{% block main %}{% set f = form %}<h1>Sweat tests</h1>
 <p class="lead">Weigh yourself before and after a session. Plans scale your results to the forecast and intensity, giving most weight to tests in similar conditions.</p>
-<section class="panel"><h2>Sodium in your sweat</h2><div id="sodium">{% include '_sodium.html' %}</div>
+<section class="panel"><h2><span class="nut sodium">Sodium in your sweat</span></h2><div id="sodium">{% include '_sodium.html' %}</div>
 <div class="acts"><button type="button" class="btn" data-open="quiz">{{ 'Answer again' if estimate else 'I haven’t had a sweat test' }}</button></div></section>
 <dialog id="quiz" aria-labelledby="quiz-title"><form method="post" action="{{ url_for('.estimate_sodium') }}" data-quiz>{{ m.token() }}
 <div class="head"><h2 id="quiz-title">Estimate your sodium loss</h2><button type="button" class="icon" data-close aria-label="Close">✕</button></div>

@@ -1,5 +1,6 @@
 import os
 import secrets
+from datetime import datetime
 from pathlib import Path
 
 from flask import Flask, abort, request, session
@@ -52,9 +53,12 @@ def create_app(data_dir=None):
 
     @app.template_filter("when")
     def when(iso):
-        from datetime import datetime
         d = datetime.fromisoformat(iso)
         return f"{d:%a %b} {d.day}, {d.hour % 12 or 12}:{d:%M %p}"
+
+    @app.template_filter("month")
+    def month(iso):
+        return f"{datetime.fromisoformat(iso):%b}"
 
     from .views import bp
     app.register_blueprint(bp)
@@ -63,5 +67,5 @@ def create_app(data_dir=None):
 
 def main():
     port = int(os.environ.get("PORT", 5050))
-    print(f"Fuel Planner: http://127.0.0.1:{port}")
+    print(f"Fuel Planner: http://localhost:{port}")
     create_app().run(host="127.0.0.1", port=port)

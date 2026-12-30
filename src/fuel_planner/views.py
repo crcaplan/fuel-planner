@@ -15,6 +15,8 @@ TYPES = {"gel": "Gel", "chew": "Chews", "solid": "Bar or solid", "drink": "Carb 
 EFFORTS = [(0.55, "Recovery"), (0.65, "Endurance"), (0.75, "Steady / long-course race"), (0.83, "Tempo"),
            (0.92, "Hard / Olympic-distance race"), (1.0, "Threshold / short race")]
 SPORTS = {"cycling": "Cycling", "running": "Running", "triathlon": "Triathlon", "swimming": "Swim"}
+ENERGY = ["bonked", "flat", "okay", "good", "strong throughout"]
+GUT = ["had to stop", "rough", "some discomfort", "minor", "no issues"]
 LEGS = {"cycling": ["bike"], "running": ["run"], "triathlon": ["swim", "bike", "run"]}
 LEG_SPORT = {"swim": "swimming", "bike": "cycling", "run": "running"}
 
@@ -25,7 +27,7 @@ class FormError(ValueError):
 
 @bp.app_context_processor
 def constants():
-    return {"TYPES": TYPES, "EFFORTS": EFFORTS, "SPORTS": SPORTS}
+    return {"TYPES": TYPES, "EFFORTS": EFFORTS, "SPORTS": SPORTS, "ENERGY": ENERGY, "GUT": GUT}
 
 
 def num(name, label=None, lo=0, hi=1e6, default=None, kind=None, required=False):
@@ -72,18 +74,36 @@ def day(name):
         raise FormError("Enter a valid date.") from None
 
 
+@bp.get("/favicon.ico")
+@bp.get("/apple-touch-icon.png")
+@bp.get("/apple-touch-icon-precomposed.png")
+def icon():
+    """Safari asks for icons at these fixed addresses, whatever the page says."""
+    return current_app.send_static_file("favicon.ico" if request.path == "/favicon.ico" else "icon-180.png")
+
+
 # --- Home ----------------------------------------------------------------------------------
 
 @bp.get("/")
 def home():
-    now = datetime.now().isoformat()
+    today = datetime.now()
+    now = today.isoformat()
     plans = db.rows("SELECT * FROM plans WHERE status = 'planned' ORDER BY start_at")
     for p in plans:
         p["totals"] = json.loads(p["result"])["totals"]
     pantry = db.pantry()
-    return render_template("home.html", upcoming=[p for p in plans if p["start_at"] >= now],
+    upcoming = [p for p in plans if p["start_at"] >= now]
+    days = (datetime.fromisoformat(upcoming[0]["start_at"]).date() - today.date()).days if upcoming else None
+    logs = history_rows()
+    lately = [r for r in logs if r["start_at"] >= (today - timedelta(days=28)).isoformat()]
+    hours = sum(r["fuel_hours"] for r in lately)
+    month = {"sessions": len(lately), "minutes": sum(r["minutes"] for r in lately),
+             "rate": sum(r["carbs"] for r in lately) / hours if hours else 0}
+    return render_template("home.html", upcoming=upcoming, month=month, best=best_intake(logs),
+                           countdown={0: "today", 1: "tomorrow"}.get(days, f"in {days} days"),
+                           ready=sum(max(0, p["available"]) for p in pantry if not p["incomplete"]),
                            to_log=[p for p in plans if p["start_at"] < now], pantry=pantry,
-                           reorder=[f for f in db.families(pantry) if f["status"] != "ok"], recent=history_rows()[:4],
+                           reorder=[f for f in db.families(pantry) if f["status"] != "ok"], recent=logs[:4],
                            tests=db.one("SELECT COUNT(*) n FROM sweat_tests")["n"])
 
 
@@ -341,17 +361,22 @@ def history_rows():
         r["totals"] = json.loads(r.pop("result"))["totals"]
         r["items"] = json.loads(r["items"])
         swim = r["totals"]["hours"] - r["totals"]["fuel_hours"]
-        hours = max(r["minutes"] / 60 - swim, r["minutes"] / 120)
-        r["rate"] = r["carbs"] / hours
+        r["fuel_hours"] = max(r["minutes"] / 60 - swim, r["minutes"] / 120)
+        r["rate"] = r["carbs"] / r["fuel_hours"]
     return out
+
+
+def best_intake(logs):
+    """The session with the most carbs per hour that still sat well."""
+    good = [r for r in logs if (r["gut"] or 0) >= 4 and r["minutes"] >= 60]
+    return max(good, key=lambda r: r["rate"], default=None)
 
 
 @bp.get("/history")
 def history():
     logs = history_rows()
-    good = [r for r in logs if (r["gut"] or 0) >= 4 and r["minutes"] >= 60]
     bad = [r for r in logs if r["gut"] and r["gut"] <= 2]
-    return render_template("history.html", logs=logs, best=max(good, key=lambda r: r["rate"], default=None),
+    return render_template("history.html", logs=logs, best=best_intake(logs),
                            worst=min(bad, key=lambda r: r["rate"], default=None))
 
 

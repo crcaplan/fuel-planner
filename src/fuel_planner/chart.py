@@ -41,7 +41,7 @@ def profile_chart(segments, events):
         ex = x(e["t"])
         tip = f"{_clock(e['t'])} · {e['name']}" + (f" · {e['carbs']:g} g carbs" if e["carbs"] else "")
         out.append(f'<g data-tip="{escape(tip)}"><line class="stem" x1="{ex:.1f}" x2="{ex:.1f}" y1="26" y2="{BASE}"/>'
-                   f'<circle class="fuel" cx="{ex:.1f}" cy="20" r="7"/><circle class="hit" cx="{ex:.1f}" cy="20" r="16"/></g>')
+                   f'<circle class="fuel{"" if e["carbs"] else " salt"}" cx="{ex:.1f}" cy="20" r="7"/><circle class="hit" cx="{ex:.1f}" cy="20" r="16"/></g>')
     out.append("</svg>")
     return Markup("".join(out))
 

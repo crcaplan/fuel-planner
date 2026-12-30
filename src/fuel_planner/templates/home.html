@@ -1,20 +1,29 @@
 {% extends 'base.html' %}{% block main %}
-<h1 class="hero">What are you fueling next?</h1>
 {% macro step(done) %}<li class="{{ 'done' if done }}"><span class="box" aria-hidden="true">{{ '✓' if done }}</span><span>{% if done %}<span class="sr">Done: </span>{% endif %}{{ caller() }}</span></li>{% endmacro %}
+{% macro plans(items, action) %}<div class="list">{% for p in items %}<div class="item">{{ m.date(p.start_at) }}<a class="main" href="{{ url_for(action, plan_id=p.id) }}">
+<b>{{ p.title }}</b><small>{{ p.start_at|when }} · {{ SPORTS[p.sport] }} · {{ (p.totals.hours*60)|minutes }}</small></a>
+<span class="figs">{{ m.nut('carbs', p.totals.carbs_per_hour|round|int ~ ' g/h') }}</span>{{ m.trash(p) }}</div>{% endfor %}</div>{% endmacro %}
+<div class="lede"><h1 class="hero">What are you fueling next?</h1>
+{% if upcoming %}{% set p = upcoming[0] %}{% set t = p.totals %}<section class="panel next"><div class="head"><div><p class="eyebrow">Next session · {{ countdown }}</p><h2><a href="{{ url_for('.plan', plan_id=p.id) }}">{{ p.title }}</a></h2><p class="muted">{{ p.start_at|when }} · {{ SPORTS[p.sport] }} · {{ (t.hours*60)|minutes }}</p></div>{{ m.trash(p) }}</div>
+<dl class="mini"><div><dt>{{ m.nut('carbs') }}</dt><dd>{{ t.carbs|round|int }} <small>g</small></dd></div><div><dt>{{ m.nut('fluid') }}</dt><dd>{{ show(t.fluid_ml, 'volume') }} <small>{{ u.volume }}</small></dd></div><div><dt>{{ m.nut('sodium') }}</dt><dd>{{ t.sodium|round|int }} <small>mg</small></dd></div><div><dt>{{ m.nut('caffeine') }}</dt><dd>{{ t.caffeine|round|int }} <small>mg</small></dd></div></dl>
+<a class="btn" href="{{ url_for('.plan', plan_id=p.id) }}">View plan</a></section>
+{% else %}<section class="panel next empty"><h2>No upcoming plans</h2><p class="muted">Add a workout file, a route or just a duration, and get bottles, an eating schedule and a packing list.</p><a class="btn" href="{{ url_for('.new_plan') }}">Plan a workout</a></section>{% endif %}</div>
 {% set sweat_done = tests or profile.sodium_est %}
 {% if not profile.hide_setup and not (profile.saved and pantry and sweat_done) %}<section class="panel"><div class="head"><h2>Finish setting up</h2><form method="post" action="{{ url_for('.setup', action='hide') }}">{{ m.token() }}<button class="link">Clear this list</button></form></div><ul class="todo">
 {% call step(profile.saved) %}<a href="{{ url_for('.profile') }}">Add your weight, thresholds and bottles</a>{% endcall %}
 {% call step(pantry) %}<a href="{{ url_for('.import_order') }}">Fill your pantry from an order email</a>, or <a href="{{ url_for('.add_from_feed') }}">add products by link</a>{% endcall %}
 {% call step(sweat_done) %}<a href="{{ url_for('.sweat') }}">Add a sweat test or answer a few questions</a> for personal sodium targets{% endcall %}</ul>
 {% if not pantry %}<form method="post" action="{{ url_for('.load_demo') }}">{{ m.token() }}<p>Just looking around? <button class="btn quiet">Load a demo pantry</button></p></form>{% endif %}</section>{% endif %}
-{% macro plans(items, action) %}<div class="list">{% for p in items %}<div class="item"><a class="main" href="{{ url_for(action, plan_id=p.id) }}">
-<b>{{ p.title }}</b><small>{{ p.start_at|when }} · {{ SPORTS[p.sport] }} · {{ (p.totals.hours*60)|minutes }}</small></a>
-<span class="figs">{{ p.totals.carbs_per_hour|round|int }} g/h</span>
-<form method="post" action="{{ url_for('.delete_plan', plan_id=p.id) }}" data-confirm="Delete “{{ p.title }}”?">{{ m.token() }}<button class="icon trash" aria-label="Delete {{ p.title }}" title="Delete plan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg></button></form></div>{% endfor %}</div>{% endmacro %}
+{% if month.sessions or pantry %}<dl class="tiles">
+{% if month.sessions %}<div><dt>Last 28 days</dt><dd>{{ month.sessions }} <small>session{{ 's' if month.sessions != 1 }}</small></dd><dd class="sub">{{ month.minutes|minutes }} logged</dd></div>
+<div><dt>{{ m.nut('carbs', 'Average intake') }}</dt><dd>{{ month.rate|round|int }} <small>g/h</small></dd><dd class="sub">Last 28 days</dd></div>{% endif %}
+{% if best %}<div><dt>{{ m.nut('carbs', 'Best with a happy gut') }}</dt><dd>{{ best.rate|round|int }} <small>g/h</small></dd><dd class="sub">{{ best.title }}</dd></div>{% endif %}
+{% if pantry %}<div><dt>Pantry</dt><dd>{{ ready|num }} <small>item{{ 's' if ready != 1 }}</small></dd><dd class="sub">Free to use in plans</dd></div>{% endif %}</dl>{% endif %}
+<div class="board"><div>
 {% if to_log %}<section><h2>Ready to log</h2>{{ plans(to_log, '.log_plan') }}</section>{% endif %}
-<section><h2>Upcoming</h2>{% if upcoming %}{{ plans(upcoming, '.plan') }}{% else %}<p class="muted">No upcoming plans. <a href="{{ url_for('.new_plan') }}">Plan a workout</a>.</p>{% endif %}</section>
-{% if reorder %}<section><h2>Time to reorder</h2><div class="list">{% for p in reorder %}<div class="item"><span><b>{{ p.name }}</b>
-<small>{{ p.available|num }} available{% if p.held %} after {{ p.held|num }} held for plans{% endif %}{% if p.days_left is not none and p.available > 0 %}, about {{ p.days_left|round|int }} days at your recent pace{% endif %}</small></span>
-<span class="acts">{{ m.status(p) }}<a class="btn quiet" href="{{ p.feed_url or 'https://thefeed.com' }}" target="_blank" rel="noopener noreferrer">Open The Feed</a></span></div>{% endfor %}</div></section>{% endif %}
-{% if recent %}<section><h2>Recent sessions</h2><div class="list">{% for r in recent %}<a class="item" href="{{ url_for('.plan', plan_id=r.plan_id) }}"><span><b>{{ r.title }}</b><small>{{ r.start_at|when }}{% if r.gut %} · gut {{ r.gut }}/5{% endif %}{% if r.energy %} · energy {{ r.energy }}/5{% endif %}</small></span><span class="figs">{{ r.rate|round|int }} g/h</span></a>{% endfor %}</div></section>{% endif %}
+{% if upcoming|length > 1 %}<section><h2>Coming up</h2>{{ plans(upcoming[1:], '.plan') }}</section>{% endif %}
+{% if recent %}<section><h2>Recent sessions</h2><div class="list">{% for r in recent %}<a class="item" href="{{ url_for('.plan', plan_id=r.plan_id) }}">{{ m.date(r.start_at) }}<span class="main"><b>{{ r.title }}</b><small>{{ r.start_at|when }}</small>{% if r.energy or r.gut %}<small class="scores">{{ m.score('Energy', r.energy, ENERGY) }}{{ m.score('Gut', r.gut, GUT) }}</small>{% endif %}</span><span class="figs">{{ m.nut('carbs', r.rate|round|int ~ ' g/h') }}</span></a>{% endfor %}</div></section>{% endif %}</div>
+{% if reorder %}<section><h2>Time to reorder</h2><div class="list">{% for p in reorder %}<div class="item"><span class="main"><b>{{ p.name }}</b>
+<small>{{ p.available|num }} available{% if p.held %} after {{ p.held|num }} held for plans{% endif %}{% if p.days_left is not none and p.available > 0 %}, about {{ p.days_left|round|int }} days at your recent pace{% endif %}</small>
+<span class="acts">{{ m.status(p) }}<a href="{{ p.feed_url or 'https://thefeed.com' }}" target="_blank" rel="noopener noreferrer">Open The Feed</a></span></span></div>{% endfor %}</div></section>{% endif %}</div>
 {% endblock %}

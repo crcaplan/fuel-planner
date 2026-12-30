@@ -10,9 +10,10 @@
 {{ m.field('Fluid you drank', 'fluid', val('fluid', show(log.fluid_ml if log else t.fluid_ml, 'volume')), 'number', unit=u.volume) }}</div></section>
 <section class="panel"><h2>How you felt</h2><div class="row">
 {{ m.select('Effort (RPE)', 'rpe', [('','Skip')] + [(1,'1, very easy'),(2,'2'),(3,'3, easy'),(4,'4'),(5,'5, moderate'),(6,'6'),(7,'7, hard'),(8,'8'),(9,'9, very hard'),(10,'10, all out')], val('rpe', log.rpe if log else '')) }}
-{{ m.select('Energy', 'energy', [('','Skip'),(1,'1, bonked'),(2,'2, flat'),(3,'3, okay'),(4,'4, good'),(5,'5, strong throughout')], val('energy', log.energy if log else '')) }}
-{{ m.select('Gut', 'gut', [('','Skip'),(1,'1, had to stop'),(2,'2, rough'),(3,'3, some discomfort'),(4,'4, minor'),(5,'5, no issues')], val('gut', log.gut if log else '')) }}</div>
-<div class="tags">{% for s in ['Nausea','Bloating','Cramps','Reflux','Urgent bathroom stop','Muscle cramps','Thirst','Headache','Flavor fatigue'] %}<label><input type="checkbox" name="symptom" value="{{ s }}" {{ 'checked' if (s in form.getlist('symptom') if form else log and s in log.symptoms.split(', ')) }}> {{ s }}</label>{% endfor %}</div>
+</div>
+{{ m.rate('Energy', 'energy', ENERGY, val('energy', log.energy if log else '')) }}
+{{ m.rate('Gut', 'gut', GUT, val('gut', log.gut if log else '')) }}
+<h3>Any trouble?</h3><div class="tags">{% for s in ['Nausea','Bloating','Cramps','Reflux','Urgent bathroom stop','Muscle cramps','Thirst','Headache','Flavor fatigue'] %}<label><input type="checkbox" name="symptom" value="{{ s }}" {{ 'checked' if (s in form.getlist('symptom') if form else log and s in log.symptoms.split(', ')) }}> {{ s }}</label>{% endfor %}</div>
 <label class="field"><span>What worked, and what would you change?</span><textarea name="notes" rows="4">{{ val('notes', log.notes if log else '') }}</textarea></label></section>
 <section class="panel"><h2>Weigh-in <small>optional</small></h2><p class="muted">Weigh yourself before and after, without wet clothes, to turn this session into a sweat test.</p>
 <div class="row">{{ m.field('Before', 'pre', val('pre', show(log.pre_kg, 'weight', 1) if log else ''), 'number', unit=u.weight) }}{{ m.field('After', 'post', val('post', show(log.post_kg, 'weight', 1) if log else ''), 'number', unit=u.weight) }}

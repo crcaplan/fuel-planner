@@ -114,7 +114,13 @@ def move(product_id, delta, reason, log_id=None, day=None):
 
 
 def label(p):
-    name = p["name"] if p["name"].lower().startswith(p["brand"].lower()) else f"{p['brand']} {p['name']}"
+    name, brand = p["name"], p["brand"]
+    # The Feed's titles already name the maker, often shortened ("SiS" for Science in Sport).
+    if not p.get("sku") and not name.lower().startswith(brand.lower()):
+        name = f"{brand} {name}"
+    bare = name[len(brand):].strip() if name.lower().startswith(brand.lower()) else name
+    if bare and p["flavor"].lower().startswith(bare.lower()):  # "Drink Mix" in "Drink Mix 320"
+        return name[:len(name) - len(bare)] + p["flavor"]
     return f"{name}, {p['flavor']}" if p["flavor"] else name
 
 

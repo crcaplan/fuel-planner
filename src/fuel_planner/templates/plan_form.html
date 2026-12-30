@@ -1,23 +1,23 @@
 {% extends 'base.html' %}{% block title %}New plan{% endblock %}{% block main %}
 <h1>New plan</h1>{% set f = form %}
-{% if f %}<p class="muted">Your browser cleared any files you picked, so choose them again.</p>{% endif %}
-<form method="post" enctype="multipart/form-data" data-plan>{{ m.token() }}
-<section class="panel"><div class="row">
-{{ m.select('Sport', 'sport', [('cycling','Cycling'),('running','Running'),('triathlon','Triathlon or brick')], f.get('sport','cycling')) }}
-{{ m.field('Start', 'start_at', f.get('start_at', default_start), 'datetime-local', attrs='required') }}
+<form method="post" enctype="multipart/form-data" data-plan data-steps data-start="{{ 1 if f else 0 }}">{{ m.token() }}
+<section class="panel" data-step="Session"><h2>What are you doing?</h2>
+{{ m.segments('Sport', 'sport', [('cycling','Cycling'),('running','Running'),('triathlon','Triathlon or brick')], f.get('sport','cycling')) }}
+<div class="row">{{ m.field('Start', 'start_at', f.get('start_at', default_start), 'datetime-local', attrs='required') }}
 {{ m.field('Name', 'title', f.get('title',''), hint='Blank uses the name in your file') }}</div></section>
 {% macro leg(key, title, sports) %}<fieldset class="panel" data-sports="{{ sports }}"><legend>{{ title }}</legend>
 {% if key != 'swim' %}<p class="muted">Use a workout file, a route, a duration, or any mix. With both files, the workout sets intensity and the route sets distance, climbing and location.</p>
 <div class="row">{{ m.field('Workout file', key ~ '_workout', '', 'file', 'TrainingPeaks, Zwift or Garmin: .zwo, .erg, .mrc, .fit', attrs='accept=.zwo,.erg,.mrc,.fit') }}
 {{ m.field('GPX route', key ~ '_route', '', 'file', attrs='accept=.gpx') }}
 {{ m.field('Climbing', key ~ '_climb', f.get(key ~ '_climb',''), 'number', 'Only if your GPX has no elevation', u.elev) }}</div>{% endif %}
-<div class="row">{{ m.field('Duration', key ~ '_minutes', f.get(key ~ '_minutes',''), 'number', '' if key == 'swim' else 'Optional with a file. Extra time beyond the workout is easy', 'minutes') }}
+<div class="row">{{ m.field('Duration', key ~ '_minutes', f.get(key ~ '_minutes',''), 'number', '' if key == 'swim' else 'Optional with a file. Extra time beyond the workout is easy', 'minutes', 'min=1 max=2880 data-duration') }}
 {{ m.effort(key ~ '_effort', f.get(key ~ '_effort', 0.65)) }}</div>
-{% if key != 'swim' %}{{ m.carry(key ~ '_', f.get(key ~ '_bottles', profile[key ~ '_bottles']), profile[key ~ '_bottle_ml'], f.get(key ~ '_refills', 0), f.get(key ~ '_plain', 0), f.get(key ~ '_carbs', ''), true) }}
+{% if key != 'swim' %}{{ m.carry(key ~ '_', f.get(key ~ '_bottles', profile[key ~ '_bottles']), profile[key ~ '_bottle_ml'], f.get(key ~ '_refills', 0), f.get(key ~ '_plain', 0), f.get(key ~ '_carbs', ''), true, f.get(key ~ '_bottle_size', '')) }}
 {% else %}<p class="muted">No fueling is planned in the water. Leave it blank for a bike-run brick.</p>{% endif %}</fieldset>{% endmacro %}
-{{ leg('swim', 'Swim', 'triathlon') }}{{ leg('bike', 'Bike', 'cycling triathlon') }}{{ leg('run', 'Run', 'running triathlon') }}
-<section class="panel"><h2>Conditions</h2>{{ m.weather_fields(f.get('weather_mode','forecast'), f.get('place',''), f.get('temp',''), f.get('rh','')) }}</section>
-<section class="panel"><h2>Fuel</h2><div class="row">{{ m.field('Carb target', 'carbs', f.get('carbs',''), 'number', 'Blank suggests one from duration and intensity', 'g/h', 'min=0 max=150') }}
+<div data-step="Workout">{% if f %}<p class="muted">Your browser cleared any files you picked, so choose them again.</p>{% endif %}
+{{ leg('swim', 'Swim', 'triathlon') }}{{ leg('bike', 'Bike', 'cycling triathlon') }}{{ leg('run', 'Run', 'running triathlon') }}</div>
+<section class="panel" data-step="Conditions"><h2>Conditions</h2>{{ m.weather_fields(f.get('weather_mode','forecast'), f.get('place',''), f.get('temp',''), f.get('rh','')) }}</section>
+<section class="panel" data-step="Fuel"><h2>Fuel</h2><div class="row">{{ m.field('Carb target', 'carbs', f.get('carbs',''), 'number', 'Blank suggests one from duration and intensity', 'g/h', 'min=0 max=150') }}
 <label class="check"><input type="checkbox" name="caffeine" {{ 'checked' if not f or f.get('caffeine') }}> Allow caffeinated products</label></div>
-<h3>Use from my pantry</h3>{{ m.products(pantry) }}</section>
-<button class="btn big">Build my plan</button></form>{% endblock %}
+<h3>Use from my pantry</h3>{{ m.products(pantry, f.getlist('product')|map('int')|list if f else none) }}</section>
+<div class="nav"><button class="btn big" data-submit>Build my plan</button></div></form>{% endblock %}

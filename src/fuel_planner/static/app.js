@@ -1,16 +1,80 @@
+document.documentElement.classList.add('js');
 // Show only the fields that apply to the chosen sport and weather source.
 document.querySelectorAll('[data-plan]').forEach(form => {
   const sync = () => form.querySelectorAll('[data-sports]').forEach(f => {
     f.hidden = f.disabled = !f.dataset.sports.split(' ').includes(form.sport.value);
   });
-  form.sport.addEventListener('change', sync); sync();
+  form.addEventListener('change', e => { if (e.target.name === 'sport') sync(); }); sync();
 });
 document.querySelectorAll('[data-weather]').forEach(box => {
-  const mode = box.querySelector('select');
-  const sync = () => box.querySelectorAll('[data-show]').forEach(el => {
-    el.hidden = !el.dataset.show.split(' ').includes(mode.value);
+    const sync = () => box.querySelectorAll('[data-show]').forEach(el => {
+    el.hidden = !el.dataset.show.split(' ').includes(box.querySelector('[name=weather_mode]:checked').value);
   });
-  mode.addEventListener('change', sync); sync();
+  box.addEventListener('change', sync); sync();
+});
+// Confirmations fade by themselves, but wait while you point at or tab into them.
+document.querySelectorAll('.toast').forEach(toast => {
+  let timer;
+  const close = () => { toast.classList.add('gone'); setTimeout(() => toast.remove(), 300); };
+  const start = () => { clearTimeout(timer); timer = setTimeout(close, 6000); };
+  const x = document.createElement('button');
+  x.className = 'icon'; x.textContent = '✕'; x.setAttribute('aria-label', 'Dismiss');
+  x.addEventListener('click', close);
+  toast.append(x);
+  for (const e of ['pointerenter', 'focusin']) toast.addEventListener(e, () => clearTimeout(timer));
+  for (const e of ['pointerleave', 'focusout']) toast.addEventListener(e, start);
+  start();
+});
+// Turn the new plan form into steps. Without this script it stays one long form that still works.
+document.querySelectorAll('[data-steps]').forEach(form => {
+  const steps = [...form.querySelectorAll('[data-step]')], submit = form.querySelector('[data-submit]');
+  const list = document.createElement('ol'), back = document.createElement('button'), next = document.createElement('button');
+  let at = 0;
+  form.noValidate = true;
+  list.className = 'stepper';
+  steps.forEach((step, i) => {
+    const li = document.createElement('li'), b = document.createElement('button');
+    b.type = 'button'; b.innerHTML = `<b>${i + 1}</b><span>${step.dataset.step}</span>`;
+    b.addEventListener('click', () => go(i));
+    li.append(b); list.append(li); step.tabIndex = -1;
+  });
+  back.type = next.type = 'button';
+  back.className = 'btn big quiet'; back.textContent = 'Back'; back.addEventListener('click', () => show(at - 1));
+  next.className = 'btn big forward'; next.textContent = 'Next'; next.addEventListener('click', () => go(at + 1));
+  submit.classList.add('forward');
+  submit.before(back, next); form.before(list);
+
+  const filled = leg => [...leg.querySelectorAll('[data-duration], [type=file]')].some(i => i.value);
+  const show = (i, focus = true) => {
+    at = i;
+    steps.forEach((s, k) => { s.hidden = k !== i; });
+    [...list.children].forEach((li, k) => {
+      li.className = k < i ? 'done' : '';
+      li.firstChild.toggleAttribute('aria-current', k === i);
+      if (k === i) li.firstChild.setAttribute('aria-current', 'step');
+    });
+    back.hidden = i === 0; next.hidden = i === steps.length - 1; submit.hidden = !next.hidden;
+    if (focus) { steps[i].focus({preventScroll: true}); list.scrollIntoView({block: 'nearest'}); }
+  };
+  // Each step is checked as you leave it, so problems show up next to the field that caused them.
+  const check = i => {
+    const legs = [...steps[i].querySelectorAll('fieldset[data-sports]')].filter(l => !l.hidden);
+    if (legs.length) {
+      form.querySelectorAll('[data-duration]').forEach(d => d.setCustomValidity(''));
+      if (!legs.some(filled)) legs[0].querySelector('[data-duration]').setCustomValidity(
+        legs.length > 1 ? 'Fill in at least one leg with a duration or a file.' : 'Enter a duration, or add a workout file or a route.');
+    }
+    const bad = [...steps[i].querySelectorAll('input, select')].find(f => !f.closest('[hidden]:not([data-step])') && !f.checkValidity());
+    if (bad) { show(i, false); bad.reportValidity(); }
+    return !bad;
+  };
+  const go = i => { for (let k = at; k < i; k++) if (!check(k)) return; show(i); };
+  form.addEventListener('input', () => form.querySelectorAll('[data-duration]').forEach(d => d.setCustomValidity('')));
+  form.addEventListener('submit', e => {
+    if (at < steps.length - 1) { e.preventDefault(); go(at + 1); return; }
+    if (!steps.every((_, i) => check(i))) e.preventDefault();
+  });
+  show(+form.dataset.start, false);
 });
 document.querySelectorAll('[data-confirm]').forEach(f =>
   f.addEventListener('submit', e => { if (!confirm(f.dataset.confirm)) e.preventDefault(); }));

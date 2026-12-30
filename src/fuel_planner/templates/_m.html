@@ -8,20 +8,32 @@
 {% for v, t in options %}<option value="{{ v }}" {{ 'selected' if v|string == value|string }}>{{ t }}</option>{% endfor %}</select></label>{% endmacro %}
 {% macro effort(name, value=0.65) %}<label class="field"><span>Overall effort</span><select name="{{ name }}">
 {% for v, t in EFFORTS %}<option value="{{ v }}" {{ 'selected' if v|string == value|string }}>{{ t }} ({{ (v*100)|round|int }}%)</option>{% endfor %}</select></label>{% endmacro %}
+{% macro segments(label, name, options, value='') %}
+<fieldset class="field segs"><legend>{{ label }}</legend><div class="choices">{% for v, t in options %}<label><input type="radio" name="{{ name }}" value="{{ v }}" {{ 'checked' if v|string == value|string }}><span>{{ t }}</span></label>{% endfor %}</div></fieldset>{% endmacro %}
+{% macro rate(label, name, words, value='') %}
+<fieldset class="field segs rate"><legend>{{ label }}</legend><div class="choices">{% for t in words %}<label><input type="radio" name="{{ name }}" value="{{ loop.index }}" {{ 'checked' if loop.index|string == value|string }}><span><b>{{ loop.index }}</b>{{ t }}</span></label>{% endfor %}
+<label><input type="radio" name="{{ name }}" value="" {{ 'checked' if not value }}><span>Skip</span></label></div></fieldset>{% endmacro %}
 {% macro status(p) %}<span class="status {{ p.status }}">{{ {'ok':'In stock','low':'Reorder soon','out':'Out'}[p.status] }}</span>{% endmacro %}
+{# Each nutrient keeps one color everywhere. `kind` is carbs, fluid, sodium or caffeine. #}
+{% macro nut(kind, text='') %}<span class="nut {{ kind }}">{{ text or kind|capitalize }}</span>{% endmacro %}
+{% macro meter(kind, value, target) %}{% set top = [value or 0, target or 0]|max %}{% if top and target %}<span class="meter {{ kind }}" aria-hidden="true"><i style="width:{{ (100 * (value or 0) / top)|round(1) }}%"></i>{% if value > target * 1.02 %}<u style="left:{{ (100 * target / top)|round(1) }}%"></u>{% endif %}</span>{% endif %}{% endmacro %}
+{% macro stat(kind, label, shown, unit, value=0, target=0) %}<div class="stat {{ kind }}"><dt>{{ nut(kind, label) }}</dt><dd>{{ shown }} <small>{{ unit }}</small></dd><dd class="sub">{{ meter(kind, value, target) }}{{ caller() }}</dd></div>{% endmacro %}
+{% macro score(label, n, words) %}{% if n %}<span class="score"><span>{{ label }}</span><span class="dots" aria-hidden="true">{% for i in range(5) %}<i class="{{ 'on' if i < n }}"></i>{% endfor %}</span><b>{{ n }}/5</b> {{ words[n - 1] }}</span>{% endif %}{% endmacro %}
+{% macro date(iso) %}<time class="date" datetime="{{ iso[:16] }}" aria-hidden="true"><small>{{ iso|month }}</small><b>{{ iso[8:10]|int }}</b></time>{% endmacro %}
+{% macro trash(p) %}<form method="post" action="{{ url_for('.delete_plan', plan_id=p.id) }}" data-confirm="Delete “{{ p.title }}”?">{{ token() }}<button class="icon trash" aria-label="Delete {{ p.title }}" title="Delete plan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg></button></form>{% endmacro %}
 {% macro products(pantry, chosen=none) %}
 <div class="picks">{% for p in pantry if p.available > 0 and not p.incomplete %}
 <label class="pick"><input type="checkbox" name="product" value="{{ p.id }}" {{ 'checked' if chosen is none or p.id in chosen }}>
-<span><b>{{ p.label }}</b><small>{{ TYPES[p.type] }}, {{ p.carbs|num }} g carbs, {{ p.sodium|num }} mg sodium{% if p.caffeine %}, {{ p.caffeine|num }} mg caffeine{% endif %}. {{ p.available|num }} available</small></span></label>
-{% else %}<p class="muted">Nothing in your pantry is ready to use. <a href="{{ url_for('.import_order') }}">Import an order</a> or <a href="{{ url_for('.add_from_feed') }}">add a product</a>.</p>{% endfor %}</div>{% endmacro %}
+<span><b>{{ p.label }}</b><small><span class="tag">{{ TYPES[p.type] }}</span> {{ p.available|num }} available</small><small class="nuts">{{ nut('carbs', p.carbs|num ~ ' g carbs') }} {{ nut('sodium', p.sodium|num ~ ' mg sodium') }}{% if p.caffeine %} {{ nut('caffeine', p.caffeine|num ~ ' mg caffeine') }}{% endif %}</small></span></label>
+{% else %}<p class="muted">Nothing in your pantry is ready to use. <a href="{{ url_for('.import_order') }}">Import an order</a> or <a href="{{ url_for('.add_from_feed') }}">add a product</a>. You can still build a plan to see your targets.</p>{% endfor %}</div>{% endmacro %}
 {% macro weather_fields(mode='forecast', place='', temp='', rh='') %}
-<div class="row" data-weather>{{ select('Weather', 'weather_mode', [('forecast','Use the forecast'),('manual','Enter conditions'),('indoor','Indoors')], mode) }}
-<div data-show="forecast">{{ field('Location', 'place', place, hint='Blank uses your GPX route, then your home location') }}</div>
+<div data-weather>{{ segments('Weather', 'weather_mode', [('forecast','Use the forecast'),('manual','Enter conditions'),('indoor','Indoors')], mode) }}
+<div class="row"><div data-show="forecast">{{ field('Location', 'place', place, hint='Blank uses your GPX route, then your home location') }}</div>
 <div data-show="manual indoor">{{ field('Temperature', 'temp', temp, 'number', unit=u.temp) }}</div>
-<div data-show="manual indoor">{{ field('Humidity', 'rh', rh, 'number', unit='%') }}</div></div>{% endmacro %}
-{% macro carry(prefix, bottles, size, refills=0, plain=0, carbs='', multi=false) %}
+<div data-show="manual indoor">{{ field('Humidity', 'rh', rh, 'number', unit='%', attrs='min=0 max=100') }}</div></div></div>{% endmacro %}
+{% macro carry(prefix, bottles, size, refills=0, plain=0, carbs='', multi=false, typed='') %}
 <div class="row">{{ field('Bottles you can carry', prefix ~ 'bottles', bottles, 'number', attrs='min=0 max=10 step=1') }}
-{{ field('Bottle size', prefix ~ 'bottle_size', show(size, 'volume', 1), 'number', unit=u.volume) }}
-{{ field('Full refills on the way', prefix ~ 'refills', refills, 'number', attrs='min=0 step=1') }}
-{{ field('Keep as plain water', prefix ~ 'plain', plain, 'number', unit='bottles', attrs='min=0 step=1') }}
-{% if multi %}<div data-sports="triathlon">{{ field('Carbs for this leg', prefix ~ 'carbs', carbs, 'number', unit='g/h', hint='Blank uses the main target') }}</div>{% endif %}</div>{% endmacro %}
+{{ field('Bottle size', prefix ~ 'bottle_size', typed or show(size, 'volume', 1), 'number', unit=u.volume) }}
+{{ field('Full refills on the way', prefix ~ 'refills', refills, 'number', attrs='min=0 max=20 step=1') }}
+{{ field('Keep as plain water', prefix ~ 'plain', plain, 'number', unit='bottles', attrs='min=0 max=10 step=1') }}
+{% if multi %}<div data-sports="triathlon">{{ field('Carbs for this leg', prefix ~ 'carbs', carbs, 'number', unit='g/h', hint='Blank uses the main target', attrs='min=0 max=150') }}</div>{% endif %}</div>{% endmacro %}
