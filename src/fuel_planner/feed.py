@@ -101,7 +101,8 @@ def parse_page(page, handle):
     text = htmllib.unescape(re.sub(r"<[^>]+>", " ", page))
     return {"handle": handle, "title": product["title"].strip(), "brand": product.get("vendor") or "",
             "kind": product.get("productType") or "", "drink": "Carbs>Drinks" in menus,
-            "fuel": bool(menus & {"Carbs", "Hydration"}), "mix_ml": _mix_volume(text),
+            "fuel": bool(menus & {"Carbs", "Hydration"}), "mix_ml": _mix_volume(text), "scoops": _scoop_facts(text),
+            "recovery": not menus & {"Carbs", "Hydration"} and bool(menus & {"Protein", "Supplements>Recovery"}),
             "variants": [_variant(v) for v in product["variants"]]}
 
 
@@ -125,7 +126,26 @@ def _variant(v):
             "single": fields.get("pim.single_serving") == "true", "bundle": bundle,
             "serving": fields.get("pim.serving_size") or "", "per_container": number("servings_per_container"),
             "carbs": number("carbohydrates"), "sodium": number("sodium"), "caffeine": number("caffeine"),
-            "ingredients": (fields.get("pim.ingredients") or "")[:2000]}
+            "protein": number("protein"), "ingredients": (fields.get("pim.ingredients") or "")[:2000]}
+
+
+COUNTS = {w: n for n, w in enumerate("one two three four five six seven eight nine ten".split(), 1)}
+
+
+def _scoop_facts(text):
+    """Grams of carbs per scoop wherever the page's own words give it: "7 scoops ... 100 grams of carbs"."""
+    found = set()
+    for m in re.finditer(rf"\b(\d+(?:\.\d+)?|{'|'.join(COUNTS)})\s+scoops?\b[^.]{{0,70}}?\b(\d+)\s*(?:g|grams)\b[^.]{{0,8}}carb",
+                         text, re.I):
+        n = COUNTS.get(m[1].lower()) or float(m[1])
+        if n and 3 <= int(m[2]) / n <= 80:
+            found.add((n, int(m[2])))
+    return sorted(found)
+
+
+def wanted(page):
+    """Belongs in the pantry: workout fuel, or something for recovery."""
+    return page["fuel"] or page["recovery"]
 
 
 def _mix_volume(text):
@@ -143,7 +163,9 @@ def _mix_volume(text):
 # --- From variants to things you'd grab ----------------------------------------------------
 
 SIZE = re.compile(r"single|\b\d+\s*x?\s*[- ]?(?:pack|servings?|ct|count|packets?|gels?|sticks?|bars?|chews?|tubes?|boxes)\b|"
-                  r"(?:box|pack|bag|case|boxes) of \d+|default title|\bbox\b", re.I)
+                  r"(?:box|pack|bag|case|boxes) of \d+|default title|\bbox\b|\b\d+ bags?\b", re.I)
+SCOOPS = re.compile(r"(\d+(?:\.\d+)?)\s*scoops?\b", re.I)
+WEIGHT = re.compile(r"\d+(?:\.\d+)?\s*g(?:rams?)?$", re.I)
 
 
 def parts(title):
@@ -185,17 +207,19 @@ def find_variant(page, title):
 
 
 def item_type(page, carbs, unit):
+    if page["recovery"]:
+        return "recovery"
     kind = f"{page['kind']} {page['title']}".lower()
     if re.search(r"capsule|\bpills?\b", f"{kind} {unit}"):
         return "capsule"
     if "hydration" in page["kind"].lower() and re.search(r"chew|gumm", kind):
         return "capsule"  # salt chews are eaten, not mixed into a bottle
+    if re.search(r"\bgels?\b", kind):
+        return "gel"  # before drinks, because some are called drink gels
     if "hydration" in page["kind"].lower() or page["drink"] or re.search(r"drink|powder|tablet", kind):
         return "drink" if (carbs or 0) >= 10 else "electrolyte"
     if re.search(r"chew|gumm|blok", kind):
         return "chew"
-    if re.search(r"\bgels?\b", kind):
-        return "gel"
     if re.search(r"bar\b|bars\b|waffle|solid|cake|bite|cookie|food|snack", kind):
         return "solid"
     return "gel"
@@ -208,13 +232,13 @@ def make_item(page, v, per_item=None):
     notes, ok = [], v["carbs"] is not None
 
     def amount(key):
-        return round(v[key] * per_item, 1) if v[key] is not None else 0
+        return round(v[key] * per_item, 1 if per_item >= 1 else 3) if v[key] is not None else 0
 
     if not ok:
         notes.append("The Feed doesn't list nutrition for this one. Copy it from the package.")
     elif v["sodium"] is None:
         notes.append("Sodium isn't listed.")
-    says_caffeine = re.search(r"caffeinated|with caffeine|\+ ?caffeine", f"{page['title']} {v['title']}", re.I)
+    says_caffeine = re.search(r"(?<!non-)(?<!non )(?<!de)caffeinated|with caffeine|\+ ?caffeine", f"{page['title']} {v['title']}", re.I)
     if ok and says_caffeine and not v["caffeine"]:
         ok = False
         notes.append("It says caffeinated, but The Feed lists no amount. Check the package.")
@@ -237,15 +261,88 @@ def make_item(page, v, per_item=None):
         dual = "yes" if both or ("fructose" in ing and re.search(r"glucose|dextrin|dextrose|starch", ing)) else "no"
     return {"sku": v["sku"] or f"variant-{v['id']}", "name": page["title"], "flavor": flavor_of(v["title"]),
             "brand": page["brand"], "type": kind, "serving_unit": unit, "carbs": amount("carbs"),
-            "sodium": amount("sodium"), "caffeine": amount("caffeine"), "dual_source": dual,
-            "mix_ml": page["mix_ml"] or 500, "feed_url": product_url(page["handle"]),
+            "sodium": amount("sodium"), "caffeine": amount("caffeine"), "protein": amount("protein"), "dual_source": dual,
+            "mix_ml": page["mix_ml"] or 500, "bag_servings": 0, "serving_scoops": 1, "feed_url": product_url(page["handle"]),
             "label_ok": int(ok), "label_note": " ".join(notes)}
+
+
+def bag_label(page, v):
+    """For a bag or tub of loose powder, the serving size on its label ("2 Scoops", "64g"), else None."""
+    if v["single"] or v["bundle"] or item_type(page, 10, "") not in ("drink", "recovery"):
+        return None
+    if SCOOPS.search(v["serving"]) or page["fuel"] and WEIGHT.match(v["serving"].strip()):
+        return v["serving"]
+    if not v["serving"]:  # an unfinished listing: go by another flavor sold in the same size
+        size = [p for p in parts(v["title"]) if SIZE.search(p)]
+        return next((x["serving"] for x in page["variants"] if size and x["serving"] and bag_label(page, x)
+                     and [p for p in parts(x["title"]) if SIZE.search(p)] == size), None)
+    return None
+
+
+def make_bag(page, v):
+    """(item, problem) for a bag of powder. Everything about the item is per scoop."""
+    label = bag_label(page, v)
+    m = SCOOPS.search(label)
+    scoops = float(m[1]) if m and float(m[1]) > 0 else 1
+    named, listed = title_count(v["title"]), v["per_container"]
+    item, problem = make_item(page, v, 1 / scoops), ""
+    notes = [item["label_note"]] if item["label_note"] else []
+    if not named and not listed:
+        item["label_ok"], problem = 0, "The Feed doesn't say how many servings are in this bag."
+        notes.append("Enter the servings per bag.")
+    elif named and listed and named != listed:
+        problem = f"The name says {named} servings, but the label says {listed:g}. Check the bag."
+    if not m:
+        notes.append(f"The label measures by weight ({label}). Enter how many scoops that is.")
+    if not page["mix_ml"]:
+        notes.append("The Feed doesn't say how much water to use. Check the bag.")
+    each = (v["carbs"] or 0) / scoops
+    odd = next((f for f in page["scoops"] if m and each and abs(f[1] / f[0] / each - 1) > 0.15), None)
+    if odd:
+        item["label_ok"] = 0
+        problem = problem or "The Feed gives two different scoop sizes for this. Check the bag."
+        notes.append(f"The Feed's data works out to {each:g} g of carbs a scoop, but its page also says {odd[0]:g} "
+                     f"scoop{'s' if odd[0] != 1 else ''} {'is' if odd[0] == 1 else 'are'} {odd[1]} g. Copy the numbers from your bag.")
+    # The page gives one amount of water. When a packet holds several bag servings, it's for the packet.
+    single = next((x["carbs"] for x in page["variants"] if x["single"] and x["carbs"]), None)
+    times = single / v["carbs"] if single and v["carbs"] else 1
+    times = times if times >= 2 and abs(times - round(times)) < 0.05 else 1
+    item.update(serving_unit="scoop" if m else "serving", bag_servings=named or listed or 1, serving_scoops=scoops,
+                type=item_type(page, v["carbs"], "scoop"), mix_ml=round((page["mix_ml"] or 500) / scoops / times, 1),
+                label_note=" ".join(notes))
+    return item, problem
+
+
+def guess(page, v, get_page):
+    """For a pack whose contents The Feed doesn't list: what its other packs hold, with counts to fill in."""
+    def kind(title):
+        return re.sub(r"[\dx×]+", " ", title.casefold()).split()
+    packs = [x for x in page["variants"] if x["bundle"]]
+    same = [x for x in packs if kind(x["title"]) == kind(v["title"])]
+    # A combo could hold anything its page sells. Any other name we don't recognize isn't worth guessing at.
+    packs = same or (packs if re.search(r"variety|combo|assort|sampler", v["title"], re.I) else [])
+    seen = {}
+    for x in packs:
+        for item, _ in contents(page, x, get_page)[0]:
+            seen.setdefault(item["sku"], (item, 0))
+    return list(seen.values())
+
+
+def unlisted(page, v):
+    """A pack The Feed sells without saying what's in it."""
+    pack = page["kind"] == "Pack" or re.search(r"variety|combo|assort|sampler", v["title"], re.I)
+    return bool(pack and not v["bundle"] and not v["single"] and v["carbs"] is None)
 
 
 def contents(page, v, get_page):
     """What one purchase of variant `v` holds: ([(item, count)], extras left out, problem or "")."""
+    if unlisted(page, v):
+        found = guess(page, v, get_page)
+        return found, [], ("The Feed doesn't list what's in this pack. " + (
+            "Enter how many of each you got. Add anything that's missing by its own link." if found else
+            "Go to Add a product and add each thing in it by its own link."))
     if v["bundle"]:
-        items, extras = [], []
+        items, extras, doubts = [], [], []
         for part in v["bundle"]:
             try:
                 inner = page if part["handle"] == page["handle"] else get_page(part["handle"])
@@ -256,22 +353,29 @@ def contents(page, v, get_page):
                     extras.append(f"{part['qty']} × {part['title']}")
                     continue
                 return items, extras, f"This pack includes {part['title']}, which The Feed no longer lists."
-            if not inner["fuel"]:
+            if not wanted(inner):
                 extras.append(f"{part['qty']} × {part['title']}")
                 continue
             iv = next((x for x in inner["variants"] if x["id"] == part["id"]), None)
             if iv is None:
                 return items, extras, f"This pack includes {part['title']}, which The Feed no longer describes."
-            if iv["single"] or iv["bundle"] or not title_count(iv["title"]):
+            if bag_label(inner, iv):
+                bag, doubt = make_bag(inner, iv)
+                items.append((bag, part["qty"]))
+                doubts += [f"{bag['name']}: {doubt}"] if doubt else []
+            elif (iv["single"] or iv["bundle"] or not title_count(iv["title"])):
                 items.append((make_item(inner, iv), part["qty"]))
             else:
                 sub, _, problem = contents(inner, iv, get_page)
                 if problem:
                     return items, extras, problem
                 items += [(i, n * part["qty"]) for i, n in sub]
-        return items, extras, ""
+        return items, extras, " ".join(doubts)
     if v["single"]:
         return [(make_item(page, v), 1)], [], ""
+    if bag_label(page, v):
+        item, problem = make_bag(page, v)
+        return [(item, 1)], [], problem  # counted in bags here, and in scoops once it's in the pantry
 
     named, listed = title_count(v["title"]), v["per_container"]
     single = next((x for x in page["variants"] if x["single"] and not x["bundle"]
@@ -299,7 +403,7 @@ def grabbable(page, get_page):
     """Every distinct flavor on a page, for adding by link."""
     seen = {}
     for v in page["variants"]:
-        if v["bundle"] or not (v["sku"] or v["single"]):
+        if v["bundle"] or unlisted(page, v) or not (v["sku"] or v["single"]):
             continue
         for item, _ in contents(page, v, get_page)[0]:
             seen.setdefault(item["sku"], item)
@@ -367,7 +471,7 @@ def candidates(name, handles, limit=3):
     return [h for _, h in sorted(scored, reverse=True)[:limit]]
 
 
-GEAR = re.compile(r"\b(bottle|flask|cream|cap|socks?|bag|shirt|jersey|belt|towel|shaker)\b", re.I)
+GEAR = re.compile(r"\b(bottle|flask|cream|cap|socks?|(?<!\d )(?<!serving )(?<!servings )bag(?! of \d)|shirt|jersey|belt|towel|shaker)\b", re.I)
 
 
 def resolve_line(line, handles, get_page, handle=None):
@@ -393,7 +497,8 @@ def resolve_line(line, handles, get_page, handle=None):
             return {**out, "status": "gear", "message": "Looks like gear, and isn't on The Feed's site now."}
         return {**out, "message": "No product with this exact name is on The Feed now."}
     out["url"] = product_url(page["handle"])
-    if not page["fuel"]:
+    pack = page["kind"] == "Pack" or any(v["bundle"] for v in page["variants"])
+    if not wanted(page) and not pack:
         return {**out, "status": "gear", "message": f"The Feed files this under {page['kind'] or 'something other than fuel'}."}
     variant = find_variant(page, line["variant"])
     if variant is None:
@@ -403,7 +508,11 @@ def resolve_line(line, handles, get_page, handle=None):
     out["extras"] = extras
     out["status"] = "check" if problem else "ok"
     out["message"] = problem
-    return out if found else {**out, "status": "unknown", "message": problem or "Nothing in this pack is fuel."}
+    if found:
+        return out
+    if problem:
+        return {**out, "status": "unknown"}
+    return {**out, "status": "gear", "message": "Nothing in this pack is fuel or recovery nutrition."}
 
 
 class Pages:

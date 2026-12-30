@@ -6,17 +6,18 @@ from pathlib import Path
 from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, url_for
 
 from . import db, feed, sweat as sweat_model, units, weather, workouts
-from .chart import profile_chart
+from .chart import history_chart, profile_chart
 from .engine import build_plan
 
 bp = Blueprint("main", __name__)
 TYPES = {"gel": "Gel", "chew": "Chews", "solid": "Bar or solid", "drink": "Carb drink mix",
-         "electrolyte": "Electrolyte mix", "capsule": "Salt capsule or chew"}
+         "electrolyte": "Electrolyte mix", "capsule": "Salt capsule or chew", "recovery": "Recovery"}
 EFFORTS = [(0.55, "Recovery"), (0.65, "Endurance"), (0.75, "Steady / long-course race"), (0.83, "Tempo"),
            (0.92, "Hard / Olympic-distance race"), (1.0, "Threshold / short race")]
 SPORTS = {"cycling": "Cycling", "running": "Running", "triathlon": "Triathlon", "swimming": "Swim"}
 ENERGY = ["bonked", "flat", "okay", "good", "strong throughout"]
 GUT = ["had to stop", "rough", "some discomfort", "minor", "no issues"]
+SOURCES = [("drink", "Mostly drink"), ("half", "Half and half"), ("food", "Mostly food")]
 LEGS = {"cycling": ["bike"], "running": ["run"], "triathlon": ["swim", "bike", "run"]}
 LEG_SPORT = {"swim": "swimming", "bike": "cycling", "run": "running"}
 
@@ -27,7 +28,7 @@ class FormError(ValueError):
 
 @bp.app_context_processor
 def constants():
-    return {"TYPES": TYPES, "EFFORTS": EFFORTS, "SPORTS": SPORTS, "ENERGY": ENERGY, "GUT": GUT}
+    return {"TYPES": TYPES, "EFFORTS": EFFORTS, "SPORTS": SPORTS, "ENERGY": ENERGY, "GUT": GUT, "SOURCES": SOURCES}
 
 
 def num(name, label=None, lo=0, hi=1e6, default=None, kind=None, required=False):
@@ -101,7 +102,7 @@ def home():
              "rate": sum(r["carbs"] for r in lately) / hours if hours else 0}
     return render_template("home.html", upcoming=upcoming, month=month, best=best_intake(logs),
                            countdown={0: "today", 1: "tomorrow"}.get(days, f"in {days} days"),
-                           ready=sum(max(0, p["available"]) for p in pantry if not p["incomplete"]),
+                           ready=sum(max(0, p["free"]) for p in pantry if not p["incomplete"]),
                            to_log=[p for p in plans if p["start_at"] < now], pantry=pantry,
                            reorder=[f for f in db.families(pantry) if f["status"] != "ok"], recent=logs[:4],
                            tests=db.one("SELECT COUNT(*) n FROM sweat_tests")["n"])
@@ -180,7 +181,8 @@ def create_plan():
         f"{SPORTS[sport]} on {start:%b} {start.day}")
     inputs = {"start_at": start.isoformat(), "legs": legs, "carbs_per_hour": num("carbs", "Carbs per hour", 0, 150),
               "caffeine": "caffeine" in request.form, "product_ids": picked_products(),
-              "place": text("place", 100)}
+              "carb_source": choice("carb_source", dict(SOURCES), "drink"),
+              "recovery": "recovery" in request.form, "place": text("place", 100)}
     inputs["weather"] = read_weather(inputs)
     result = compute(inputs)
     conn = db.get()
@@ -261,6 +263,8 @@ def adjust_plan(plan_id):
             kind = {v: k for k, v in LEG_SPORT.items()}[leg["sport"]]
             leg.update(leg_settings(kind, f"leg{i}_"))
         inputs.update(start_at=when().isoformat(), carbs_per_hour=num("carbs", "Carbs per hour", 0, 150),
+                      carb_source=choice("carb_source", dict(SOURCES), inputs.get("carb_source", "drink")),
+                      recovery="recovery" in request.form,
                       caffeine="caffeine" in request.form, product_ids=picked_products(), place=text("place", 100))
         inputs["weather"] = read_weather(inputs)
         result = compute(inputs, plan_id)
@@ -314,14 +318,16 @@ def save_log(p, log, products):
         n = num(f"used_{q['id']}", q["label"], 0, 100, 0)
         if n:
             items.append({"id": q["id"], "name": q["label"], "unit": q["serving_unit"], "n": n,
-                          "carbs": q["carbs"], "sodium": q["sodium"], "caffeine": q["caffeine"]})
+                          "carbs": q["carbs"], "sodium": q["sodium"], "caffeine": q["caffeine"],
+                          "recovery": q["type"] == "recovery"})
     minutes = num("minutes", "Duration", 1, 2880, required=True)
     fluid = num("fluid", "Fluid", 0, 30000, 0, "volume")
     pre, post = (num(k, "Weight", 25, 300, None, "weight") for k in ("pre", "post"))
     scores = {k: num(k, lo=1, hi=hi) for k, hi in (("rpe", 10), ("energy", 5), ("gut", 5))}
     scores = {k: int(v) if v is not None else None for k, v in scores.items()}
     row = {"plan_id": p["id"], "items": json.dumps(items), "minutes": minutes, "fluid_ml": fluid,
-           **{k: sum(i["n"] * (i[k] or 0) for i in items) for k in ("carbs", "sodium", "caffeine")}, **scores,
+           # Recovery comes out of the pantry, but isn't part of what you took during the session.
+           **{k: sum(i["n"] * (i[k] or 0) for i in items if not i["recovery"]) for k in ("carbs", "sodium", "caffeine")}, **scores,
            "symptoms": ", ".join(s[:40] for s in request.form.getlist("symptom")), "notes": text("notes", 4000),
            "pre_kg": pre, "post_kg": post}
     test = None
@@ -376,7 +382,7 @@ def best_intake(logs):
 def history():
     logs = history_rows()
     bad = [r for r in logs if r["gut"] and r["gut"] <= 2]
-    return render_template("history.html", logs=logs, best=best_intake(logs),
+    return render_template("history.html", logs=logs, chart=history_chart(logs[:12][::-1]) if len(logs) > 1 else None, best=best_intake(logs),
                            worst=min(bad, key=lambda r: r["rate"], default=None))
 
 
@@ -440,7 +446,8 @@ def feed_pages():
 
     def load(handle):
         row = db.one("SELECT data FROM feed_pages WHERE handle = ? AND day >= ?", (handle, fresh))
-        return json.loads(row["data"]) if row else None
+        page = json.loads(row["data"]) if row else None
+        return page if page and "scoops" in page else None  # saved before we read this much from a page
 
     def save(handle, page):
         db.get().execute("INSERT OR REPLACE INTO feed_pages VALUES (?, ?, ?)",
@@ -466,12 +473,25 @@ def feed_handles():
 
 
 ITEM_FIELDS = ("name", "flavor", "brand", "type", "serving_unit", "carbs", "sodium", "caffeine", "dual_source", "mix_ml",
-               "feed_url", "label_ok", "label_note")
+               "feed_url", "label_ok", "label_note", "bag_servings", "serving_scoops", "protein")
+
+
+def with_own_labels(items):
+    """Where you've typed in a product's label yourself, use your numbers instead of The Feed's."""
+    out = []
+    for item in items:
+        mine = db.one("SELECT * FROM products WHERE sku = ? AND own_label = 1", (item["sku"],))
+        out.append({**item, **{k: mine[k] for k in ITEM_FIELDS}} if mine else item)
+    return out
 
 
 def stock_item(item, count, reason, demo=0):
-    """Add `count` of a looked-up item, creating it or refreshing its label."""
+    """Add `count` of a looked-up item, creating it or refreshing its label. Bags are counted in bags."""
+    item = {"bag_servings": 0, "serving_scoops": 1, "protein": 0, **item}
     known = db.one("SELECT * FROM products WHERE sku = ?", (item["sku"],))
+    size = known if known and known["bag_servings"] and not item["label_ok"] else item  # whichever label is kept below
+    if size["bag_servings"]:
+        count *= size["bag_servings"] * size["serving_scoops"]
     if known:
         product_id = known["id"]
         if known["demo"]:  # now it's really yours, so drop the pretend stock
@@ -479,6 +499,9 @@ def stock_item(item, count, reason, demo=0):
             db.get().execute("UPDATE products SET demo = 0 WHERE id = ?", (product_id,))
         # Never replace numbers with a page that lists none: they may have been typed in from the package.
         if item["label_ok"]:
+            if known["serving_scoops"] != item["serving_scoops"]:  # keep the same amount of powder
+                have = db.one("SELECT COALESCE(SUM(delta), 0) n FROM stock_moves WHERE product_id = ?", (product_id,))["n"]
+                db.move(product_id, have * (item["serving_scoops"] / known["serving_scoops"] - 1), "count")
             db.get().execute(f"UPDATE products SET archived = 0, {', '.join(k + ' = ?' for k in ITEM_FIELDS)} WHERE id = ?",
                              (*(item[k] for k in ITEM_FIELDS), product_id))
         else:
@@ -516,7 +539,7 @@ def save_preview(items, reason):
 
 @bp.route("/pantry/add", methods=["GET", "POST"])
 def add_from_feed():
-    items, preview, url = None, None, request.form.get("url", "").strip()[:300]
+    items, preview, packs, pack, url = None, None, [], None, request.form.get("url", "").strip()[:300]
     if request.method == "POST":
         try:
             if "preview" in request.form:
@@ -529,26 +552,36 @@ def add_from_feed():
                 return redirect(url_for(".pantry"))
             pages = feed_pages()
             page = pages(feed.handle_from_url(url))
-            if not page["fuel"]:
+            items = feed.grabbable(page, pages) if feed.wanted(page) else []
+            packs = [] if items else [v for v in page["variants"] if v["bundle"] or feed.unlisted(page, v)]
+            chosen = next((v for v in packs if v["id"] == request.form.get("pack")), None)
+            if chosen:
+                line = feed.resolve_line({"name": page["title"], "variant": chosen["title"], "qty": int(num("packs", "Packs", 1, 50, 1))},
+                                         [], pages, page["handle"])
+                items, pack = line["items"], line
+                if not items:
+                    raise feed.FeedError(line["message"])
+            elif not items and not packs:
                 raise feed.FeedError(f"The Feed files {page['title']} under {page['kind'] or 'something other than fuel'}, "
                                      "so it doesn't belong in the pantry.")
-            items = feed.grabbable(page, pages)
-            preview = keep_preview({"items": items})
+            if items:
+                items = with_own_labels(items)
+                preview = keep_preview({"items": items})
         except (FormError, feed.FeedError) as exc:
             db.get().rollback()
             flash(str(exc), "error")
-    return render_template("add.html", items=items, preview=preview, url=url)
+    return render_template("add.html", items=items, preview=preview, url=url, packs=packs, pack=pack)
 
 
 BLANK = {"brand": "", "name": "", "flavor": "", "type": "gel", "serving_unit": "gel", "carbs": "", "sodium": "", "caffeine": 0,
-         "dual_source": "", "mix_ml": 500, "feed_url": "", "notes": "", "stock": 0, "label_ok": 1, "label_note": "",
+         "dual_source": "", "mix_ml": 500, "bag_servings": 0, "serving_scoops": 1, "strong_ml": 0, "protein": 0, "feed_url": "", "notes": "", "stock": 0, "label_ok": 1, "label_note": "",
          "archived": 0}
 
 
 @bp.route("/pantry/new", methods=["GET", "POST"])
 @bp.route("/pantry/<int:product_id>", methods=["GET", "POST"])
 def product(product_id=None):
-    p = dict(BLANK)
+    p, typed = dict(BLANK), {}
     if product_id:
         p = db.one("""SELECT p.*, COALESCE((SELECT SUM(delta) FROM stock_moves WHERE product_id = p.id), 0) AS stock
                       FROM products p WHERE id = ?""", (product_id,)) or abort(404)
@@ -559,28 +592,48 @@ def product(product_id=None):
             return redirect(url_for(".pantry"))
         except (FormError, feed.FeedError) as exc:
             flash(str(exc), "error")
-            p.update({k: v for k, v in request.form.items() if k in p})
-            try:  # typed in display units
-                p["mix_ml"] = units.store(float(request.form.get("mix") or 0), "volume", db.profile()["units"]) or 500
-            except ValueError:
-                p["mix_ml"] = 500
-    return render_template("product_form.html", p=p, product_id=product_id)
+            # Show exactly what was typed, which is already per label serving.
+            typed = request.form
+    # For a bag the form speaks in label servings, as the package does. We store scoops.
+    per = p["serving_scoops"] if p["bag_servings"] else 1
+    f = {**p, "stock": round(p["stock"] / per, 2), "bag": "yes" if p["bag_servings"] else "", "bag_servings": p["bag_servings"] or "",
+         "mix": round(units.show(p["mix_ml"] * per, "volume", db.profile()["units"]), 1),
+         "strongest": round(db.profile()["bike_bottle_ml"] / p["strong_ml"], 2) if p["strong_ml"] else ""}
+    for k in ("carbs", "sodium", "caffeine", "protein"):
+        f[k] = round(p[k] * per, 1) if p[k] != "" and (p["label_ok"] or p[k]) else ""
+    f.update({k: v for k, v in typed.items() if k in f})
+    return render_template("product_form.html", p=f, product_id=product_id)
 
 
 def save_product(product_id, stock):
     url = text("feed_url", 300)
+    bag = "bag" in request.form and request.form["bag"] == "yes"
     row = {"brand": text("brand", 60), "name": text("name", 120), "flavor": text("flavor", 80), "type": choice("type", TYPES),
            "serving_unit": text("serving_unit", 20).lower() or "serving",
            "carbs": num("carbs", "Carbs", 0, 200, required=True), "sodium": num("sodium", "Sodium", 0, 5000, required=True),
            "caffeine": num("caffeine", "Caffeine", 0, 500, 0), "dual_source": choice("dual_source", ("", "yes", "no"), ""),
            "mix_ml": num("mix", "Water per serving", 50, 3000, 500, "volume"),
            "feed_url": feed.product_url(feed.handle_from_url(url)) if url else "",
-           "notes": text("notes", 1000), "label_ok": 1, "label_note": ""}
+           "notes": text("notes", 1000), "protein": num("protein", "Protein", 0, 200, 0),
+           "label_ok": 1, "label_note": "", "own_label": 1}
     if not row["name"]:
         raise FormError("Give the product a name.")
-    if not row["carbs"] and not row["sodium"]:
+    if row["type"] != "recovery" and not row["carbs"] and not row["sodium"]:
         raise FormError("Enter carbs or sodium from the label. A product with neither can't be used in a plan.")
-    counted = num("stock", "On hand", 0, 5000, stock)
+    per = 1
+    if row["type"] in ("drink", "electrolyte"):
+        most = num("strongest", "Strongest mix", 0.25, 20)
+        row["strong_ml"] = db.profile()["bike_bottle_ml"] / most if most else 0
+    elif bag and row["type"] != "recovery":
+        raise FormError("Only drink, electrolyte and recovery mixes can be a bag of powder. Change the type, or the way it comes.")
+    row["bag_servings"], row["serving_scoops"] = 0, 1
+    if bag:
+        per = num("serving_scoops", "Scoops per serving", 0.25, 20, 1)
+        row.update(bag_servings=num("bag_servings", "Servings in a full bag", 1, 1000, required=True), serving_scoops=per,
+                   serving_unit="scoop", mix_ml=row["mix_ml"] / per, **{k: row[k] / per for k in ("carbs", "sodium", "caffeine", "protein")})
+    counted = num("stock", "On hand", 0, 5000)
+    # The form rounds what it shows, so leave the count alone unless it was really changed.
+    counted = stock if counted is None or abs(counted * per - stock) < 0.02 * per else counted * per
     if product_id:
         db.get().execute(f"UPDATE products SET {', '.join(k + ' = ?' for k in row)} WHERE id = ?",
                          (*row.values(), product_id))
@@ -640,6 +693,8 @@ def look_up_order(email):
                 busy = str(exc)
             except feed.FeedError as exc:
                 result = {**line, "status": "unknown", "items": [], "extras": [], "url": "", "message": str(exc)}
+        if result:
+            result["items"] = with_own_labels(result["items"])
         lines.append(result or {**line, "status": "unknown", "items": [], "extras": [], "url": "",
                                 "message": "Not checked yet. " + busy})
     return lines, ref

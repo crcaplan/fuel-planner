@@ -14,6 +14,7 @@
 <fieldset class="field segs rate"><legend>{{ label }}</legend><div class="choices">{% for t in words %}<label><input type="radio" name="{{ name }}" value="{{ loop.index }}" {{ 'checked' if loop.index|string == value|string }}><span><b>{{ loop.index }}</b>{{ t }}</span></label>{% endfor %}
 <label><input type="radio" name="{{ name }}" value="" {{ 'checked' if not value }}><span>Skip</span></label></div></fieldset>{% endmacro %}
 {% macro status(p) %}<span class="status {{ p.status }}">{{ {'ok':'In stock','low':'Reorder soon','out':'Out'}[p.status] }}</span>{% endmacro %}
+{% macro left(p, n) %}{% if p.bag_servings %}{{ n|round(1)|num }} serving{{ 's' if n|round(1) != 1 }} left{% else %}{{ n|num }} available{% endif %}{% endmacro %}
 {# Each nutrient keeps one color everywhere. `kind` is carbs, fluid, sodium or caffeine. #}
 {% macro nut(kind, text='') %}<span class="nut {{ kind }}">{{ text or kind|capitalize }}</span>{% endmacro %}
 {% macro meter(kind, value, target) %}{% set top = [value or 0, target or 0]|max %}{% if top and target %}<span class="meter {{ kind }}" aria-hidden="true"><i style="width:{{ (100 * (value or 0) / top)|round(1) }}%"></i>{% if value > target * 1.02 %}<u style="left:{{ (100 * target / top)|round(1) }}%"></u>{% endif %}</span>{% endif %}{% endmacro %}
@@ -23,9 +24,11 @@
 {% macro trash(p) %}<form method="post" action="{{ url_for('.delete_plan', plan_id=p.id) }}" data-confirm="Delete “{{ p.title }}”?">{{ token() }}<button class="icon trash" aria-label="Delete {{ p.title }}" title="Delete plan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg></button></form>{% endmacro %}
 {% macro products(pantry, chosen=none) %}
 <div class="picks">{% for p in pantry if p.available > 0 and not p.incomplete %}
-<label class="pick"><input type="checkbox" name="product" value="{{ p.id }}" {{ 'checked' if chosen is none or p.id in chosen }}>
-<span><b>{{ p.label }}</b><small><span class="tag">{{ TYPES[p.type] }}</span> {{ p.available|num }} available</small><small class="nuts">{{ nut('carbs', p.carbs|num ~ ' g carbs') }} {{ nut('sodium', p.sodium|num ~ ' mg sodium') }}{% if p.caffeine %} {{ nut('caffeine', p.caffeine|num ~ ' mg caffeine') }}{% endif %}</small></span></label>
+<label class="pick"{% if p.type == 'recovery' %} data-after{% endif %}><input type="checkbox" name="product" value="{{ p.id }}" {{ 'checked' if chosen is none or p.id in chosen }}>
+<span><b>{{ p.label }}</b><small><span class="tag">{{ TYPES[p.type] }}</span>{% if p.bag_servings %} <span class="tag">Bag</span>{% endif %} {{ left(p, p.free) }}</small><small class="nuts">{{ nut('carbs', p.carbs|round(1)|num ~ ' g carbs') }} {{ nut('sodium', p.sodium|round|num ~ ' mg sodium') }}{% if p.protein and p.type == 'recovery' %} {{ nut('protein', p.protein|round(1)|num ~ ' g protein') }}{% endif %}{% if p.caffeine %} {{ nut('caffeine', p.caffeine|round|num ~ ' mg caffeine') }}{% endif %}{% if p.bag_servings %} <span>per {{ p.serving_unit }}</span>{% endif %}</small></span></label>
 {% else %}<p class="muted">Nothing in your pantry is ready to use. <a href="{{ url_for('.import_order') }}">Import an order</a> or <a href="{{ url_for('.add_from_feed') }}">add a product</a>. You can still build a plan to see your targets.</p>{% endfor %}</div>{% endmacro %}
+{% macro after(on) %}<label class="check wide"><input type="checkbox" name="recovery" {{ 'checked' if on }}><span><b>Plan my recovery too</b><small class="muted">Adds carbs, protein, fluid and sodium for the first hour or two after you finish</small></span></label>{% endmacro %}
+{% macro source(value) %}{{ segments('Get carbs from', 'carb_source', SOURCES, value or 'drink') }}{% endmacro %}
 {% macro weather_fields(mode='forecast', place='', temp='', rh='') %}
 <div data-weather>{{ segments('Weather', 'weather_mode', [('forecast','Use the forecast'),('manual','Enter conditions'),('indoor','Indoors')], mode) }}
 <div class="row"><div data-show="forecast">{{ field('Location', 'place', place, hint='Blank uses your GPX route, then your home location') }}</div>

@@ -47,7 +47,18 @@ CREATE TABLE feed_pages (handle TEXT PRIMARY KEY, day TEXT NOT NULL, data TEXT N
 CREATE TABLE previews (id INTEGER PRIMARY KEY, data TEXT NOT NULL);
 """, """
 ALTER TABLE products ADD COLUMN demo INTEGER NOT NULL DEFAULT 0;
+""", """
+ALTER TABLE products ADD COLUMN bag_servings REAL NOT NULL DEFAULT 0;
+ALTER TABLE products ADD COLUMN serving_scoops REAL NOT NULL DEFAULT 1;
+ALTER TABLE products ADD COLUMN strong_ml REAL NOT NULL DEFAULT 0;
+""", """
+ALTER TABLE products ADD COLUMN protein REAL NOT NULL DEFAULT 0;
+ALTER TABLE products ADD COLUMN own_label INTEGER NOT NULL DEFAULT 0;
 """]
+# own_label marks numbers you typed in yourself, which a later import must not replace.
+# A bag or tub of powder has bag_servings > 0. Its stock, nutrition and mix_ml are all for one scoop,
+# and serving_scoops says how many scoops make a label serving. strong_ml is the least water per scoop
+# or packet you'd accept; 0 means go by the label.
 
 # Everything is stored in metric; `units` only changes what is shown.
 DEFAULTS = {"units": "imperial", "weight_kg": 70.0, "ftp": 200.0, "lthr": 165.0, "max_hr": 185.0,
@@ -143,6 +154,9 @@ def pantry(exclude_plan=None):
         p["held"] = held.get(p["id"], 0)
         p["available"] = p["stock"] - p["held"]
         p["incomplete"] = not p["label_ok"]
+        # Scoops become label servings, so a bag and a box of packets can be counted together.
+        per = p["serving_scoops"] if p["bag_servings"] else 1
+        p["servings"], p["free"] = p["stock"] / per, p["available"] / per
     return out
 
 
@@ -157,7 +171,8 @@ def families(items):
     for name, flavors in groups.items():
         f = {"name": name, "flavors": flavors, "reorder_at": levels.get(name, 4),
              "feed_url": next((p["feed_url"] for p in flavors if p["feed_url"]), ""),
-             **{k: sum(p[k] for p in flavors) for k in ("stock", "held", "available", "used28")}}
+             **{k: sum(p[k] / (p["serving_scoops"] if p["bag_servings"] else 1) for p in flavors)
+                for k in ("stock", "held", "available", "used28")}}
         f["days_left"] = f["available"] / (f["used28"] / 28) if f["used28"] > 0 else None
         soon = f["days_left"] is not None and f["days_left"] <= lead
         f["status"] = "out" if f["available"] <= 0 else "low" if f["available"] <= f["reorder_at"] or soon else "ok"

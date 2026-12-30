@@ -19,5 +19,6 @@
 <section class="panel" data-step="Conditions"><h2>Conditions</h2>{{ m.weather_fields(f.get('weather_mode','forecast'), f.get('place',''), f.get('temp',''), f.get('rh','')) }}</section>
 <section class="panel" data-step="Fuel"><h2>Fuel</h2><div class="row">{{ m.field('Carb target', 'carbs', f.get('carbs',''), 'number', 'Blank suggests one from duration and intensity', 'g/h', 'min=0 max=150') }}
 <label class="check"><input type="checkbox" name="caffeine" {{ 'checked' if not f or f.get('caffeine') }}> Allow caffeinated products</label></div>
+{{ m.source(f.get('carb_source')) }}{{ m.after(f.get('recovery')) }}
 <h3>Use from my pantry</h3>{{ m.products(pantry, f.getlist('product')|map('int')|list if f else none) }}</section>
 <div class="nav"><button class="btn big" data-submit>Build my plan</button></div></form>{% endblock %}

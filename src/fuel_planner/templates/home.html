@@ -18,12 +18,12 @@
 {% if month.sessions %}<div><dt>Last 28 days</dt><dd>{{ month.sessions }} <small>session{{ 's' if month.sessions != 1 }}</small></dd><dd class="sub">{{ month.minutes|minutes }} logged</dd></div>
 <div><dt>{{ m.nut('carbs', 'Average intake') }}</dt><dd>{{ month.rate|round|int }} <small>g/h</small></dd><dd class="sub">Last 28 days</dd></div>{% endif %}
 {% if best %}<div><dt>{{ m.nut('carbs', 'Best with a happy gut') }}</dt><dd>{{ best.rate|round|int }} <small>g/h</small></dd><dd class="sub">{{ best.title }}</dd></div>{% endif %}
-{% if pantry %}<div><dt>Pantry</dt><dd>{{ ready|num }} <small>item{{ 's' if ready != 1 }}</small></dd><dd class="sub">Free to use in plans</dd></div>{% endif %}</dl>{% endif %}
+{% if pantry %}<div><dt>Pantry</dt><dd>{{ ready|round(1)|num }} <small>serving{{ 's' if ready != 1 }}</small></dd><dd class="sub">Free to use in plans</dd></div>{% endif %}</dl>{% endif %}
 <div class="board"><div>
 {% if to_log %}<section><h2>Ready to log</h2>{{ plans(to_log, '.log_plan') }}</section>{% endif %}
 {% if upcoming|length > 1 %}<section><h2>Coming up</h2>{{ plans(upcoming[1:], '.plan') }}</section>{% endif %}
 {% if recent %}<section><h2>Recent sessions</h2><div class="list">{% for r in recent %}<a class="item" href="{{ url_for('.plan', plan_id=r.plan_id) }}">{{ m.date(r.start_at) }}<span class="main"><b>{{ r.title }}</b><small>{{ r.start_at|when }}</small>{% if r.energy or r.gut %}<small class="scores">{{ m.score('Energy', r.energy, ENERGY) }}{{ m.score('Gut', r.gut, GUT) }}</small>{% endif %}</span><span class="figs">{{ m.nut('carbs', r.rate|round|int ~ ' g/h') }}</span></a>{% endfor %}</div></section>{% endif %}</div>
 {% if reorder %}<section><h2>Time to reorder</h2><div class="list">{% for p in reorder %}<div class="item"><span class="main"><b>{{ p.name }}</b>
-<small>{{ p.available|num }} available{% if p.held %} after {{ p.held|num }} held for plans{% endif %}{% if p.days_left is not none and p.available > 0 %}, about {{ p.days_left|round|int }} days at your recent pace{% endif %}</small>
+<small>{{ p.available|round(1)|num }} available{% if p.held %} after {{ p.held|round(1)|num }} held for plans{% endif %}{% if p.days_left is not none and p.available > 0 %}, about {{ p.days_left|round|int }} days at your recent pace{% endif %}</small>
 <span class="acts">{{ m.status(p) }}<a href="{{ p.feed_url or 'https://thefeed.com' }}" target="_blank" rel="noopener noreferrer">Open The Feed</a></span></span></div>{% endfor %}</div></section>{% endif %}</div>
 {% endblock %}

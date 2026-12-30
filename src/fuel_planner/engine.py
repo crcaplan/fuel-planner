@@ -6,7 +6,7 @@ The tunable numbers are the constants below.
 import math
 from datetime import datetime, timedelta
 
-from . import sweat
+from . import recovery, sweat
 from .weather import average
 from .workouts import intensity_at, intensity_factor, total_seconds
 
@@ -14,7 +14,9 @@ DEFAULT_SODIUM = 950       # mg per litre of sweat, a typical adult value
 MAX_LOSS = 0.02            # body-mass loss the fluid plan tries to stay within
 MIN_REPLACE, MAX_REPLACE = 0.5, 0.8   # share of sweat to drink; always below 100%
 FUELING_FLUID = 0.4        # L/h to aim for with 45+ g/h of carbs, which need water to absorb
-MIX_STRENGTH = 1.4         # strongest a bottle may be mixed, relative to the label
+MIX_STRENGTH = 1.4         # strongest a packet may be mixed, relative to the label (packets don't split)
+SCOOP_SLACK = 1.1          # the same for scoops, just enough to round to a half
+DRINK_SHARE = {"drink": 1.0, "half": 0.5, "food": 0.25}   # of the carbs, by the choice made on the plan
 FLUID_CAP = {"cycling": 1.0, "running": 0.75}   # litres per hour
 CAFFEINE_PER_KG = 3        # mg/kg session ceiling (the profile can lower it)
 HARD = 0.92                # avoid eating above this intensity when a gap is near
@@ -65,6 +67,58 @@ def _step(product):
 
 def _floor(value, step):
     return math.floor(value / step + 1e-6) * step
+
+
+def _room(p, fill):
+    """The most scoops or packets that may go in `fill` ml: your own limit if there is one, else the label's."""
+    if p.get("strong_ml"):
+        return fill * 1.02 / p["strong_ml"]
+    return fill * (SCOOP_SLACK if p.get("bag_servings") else MIX_STRENGTH) / (p["mix_ml"] or 500)
+
+
+def _even(p, want, count, fill, left, cap_left):
+    """Half scoops for each of `count` bottles, so they all taste the same."""
+    most = min(_room(p, fill), left / count)
+    if p["caffeine"]:
+        most = min(most, max(0, cap_left) / p["caffeine"] / count)
+    return max(0.0, min(_floor(most, 0.5), math.floor(want / count * 2 + 0.5) / 2))
+
+
+def _mix(drinks, target, count, fill, sodium_conc, left, cap_left):
+    """Choose what goes in each of `count` equal bottles: a list of (product, amount) or None."""
+    salt = sodium_conc * fill / 1000
+
+    def miss(mix):
+        # Carbs matter most, then landing near the sodium this much sweat carries.
+        carbs, sodium = (sum(n * (p[k] or 0) for p, n in filter(None, mix)) for k in ("carbs", "sodium"))
+        return abs(target - carbs) / max(target, 1) + 0.5 * abs(salt * count - sodium) / (salt * count)
+
+    options = []
+    for p in (p for p in drinks if p.get("bag_servings")):
+        n = _even(p, target / p["carbs"], count, fill, left[p["id"]], cap_left)
+        if n > 0:
+            options.append([(p, n)] * count)
+
+    stock, packets, carbs, spare = dict(left), [], 0.0, cap_left
+    for k in range(count):
+        share, best = (target - carbs) / (count - k), None
+        for p in (p for p in drinks if not p.get("bag_servings")):
+            n = _floor(min(_room(p, fill), (target - carbs) / p["carbs"] + 0.25, stock[p["id"]]), _step(p))
+            if p["caffeine"]:
+                n = _floor(min(n, max(0, spare) / p["caffeine"]), _step(p))
+            if n > 0:
+                off = (abs(share - n * p["carbs"]) / max(share, 1) + 0.5 * abs(salt - n * (p["sodium"] or 0)) / salt)
+                if best is None or off < best[0]:
+                    best = off, p, n
+        if best:
+            _, p, n = best
+            stock[p["id"]] -= n
+            spare -= n * (p["caffeine"] or 0)
+            carbs += n * p["carbs"]
+        packets.append(best and best[1:])
+    if any(packets):
+        options.append(packets)
+    return min(options, key=miss, default=[None] * count)
 
 
 def build_plan(inputs, profile, products, tests):
@@ -140,32 +194,30 @@ def build_plan(inputs, profile, products, tests):
                     "plain": i >= count - plain,
                     "refill": i >= spec["bottles"]} for i in range(count)]
         carbs = sodium = 0.0
-        for k, b in enumerate(bottles):
-            if b["plain"]:
-                continue
-            share_left = (carb_target - carbs) / (count - plain - k)
-            best = None
-            for p in (p for p in usable if p["type"] == "drink" and p["carbs"]):
-                room = fill * MIX_STRENGTH / (p["mix_ml"] or 500)
-                need = (carb_target - carbs) / p["carbs"]
-                n = _floor(min(room, need + 0.25, left[p["id"]]), _step(p))
-                if p["caffeine"]:
-                    n = _floor(min(n, max(0, cap - state["caffeine"]) / p["caffeine"]), _step(p))
-                if n > 0:
-                    # Carbs matter most, then landing near the sodium this much sweat carries.
-                    salt = sodium_conc * fill / 1000
-                    miss = (abs(share_left - n * p["carbs"]) / max(share_left, 1)
-                            + 0.5 * abs(salt - n * (p["sodium"] or 0)) / salt)
-                    if best is None or miss < best[0]:
-                        best = miss, p, n
-            if best:
-                _, p, n = best
-                take(p, n)
-                b["contents"].append({"id": p["id"], "name": p["label"], "n": n, "unit": p["serving_unit"]})
-                b["carbs"] += n * p["carbs"]
-                b["sodium"] += n * (p["sodium"] or 0)
-                carbs += n * p["carbs"]
-                sodium += n * (p["sodium"] or 0)
+        mixed = [b for b in bottles if not b["plain"]]
+        # Lighter bottles only make sense if there's food to make up the difference.
+        food = sum(left[p["id"]] * p["carbs"] for p in usable if p["type"] in FOOD and p["carbs"])
+        drink_target = max(carb_target * DRINK_SHARE[inputs.get("carb_source", "drink")], carb_target - food)
+        at_limit = set()
+
+        def pour(b, p, n):
+            nonlocal carbs, sodium
+            take(p, n)
+            b["contents"].append({"id": p["id"], "name": p["label"], "n": n, "unit": p["serving_unit"],
+                                  "strength": n * (p["mix_ml"] or 500) / fill})
+            b["carbs"] += n * (p["carbs"] or 0)
+            b["sodium"] += n * (p["sodium"] or 0)
+            carbs += n * (p["carbs"] or 0)
+            sodium += n * (p["sodium"] or 0)
+
+        if mixed:
+            drinks = [p for p in usable if p["type"] == "drink" and p["carbs"]]
+            choice = _mix(drinks, drink_target, len(mixed), fill, sodium_conc, left, cap - state["caffeine"])
+            for b, pick in zip(mixed, choice):
+                if pick:
+                    pour(b, *pick)
+                    if pick[1] + 0.5 > _room(pick[0], fill):
+                        at_limit.add(pick[0]["label"])
 
         # --- Food on a timeline ------------------------------------------------------------
         first = 600 if leg["offset"] else 900
@@ -199,22 +251,23 @@ def build_plan(inputs, profile, products, tests):
 
         # --- Sodium top-up -----------------------------------------------------------------
         sodium_target = min(sodium_conc * fluid / 1000, 1500 * hours) if session_h >= 1 else 0
-        for b in bottles:
-            if b["plain"]:
+        salts = sorted((p for p in usable if p["type"] == "electrolyte" and p["sodium"]), key=lambda p: -left[p["id"]])
+        even = None
+        for p in (p for p in salts if p.get("bag_servings") and mixed):
+            n = _even(p, (sodium_target - sodium) / p["sodium"], len(mixed), fill, left[p["id"]], cap - state["caffeine"])
+            if n > 0:
+                even = p, n
+                break
+        for b in mixed:
+            if even:
+                pour(b, *even)
                 continue
-            for p in sorted((p for p in usable if p["type"] == "electrolyte" and p["sodium"]),
-                            key=lambda p: -left[p["id"]]):
-                room = fill * MIX_STRENGTH / (p["mix_ml"] or 500)
-                n = _floor(min(room, (sodium_target - sodium) / p["sodium"] + 0.5, left[p["id"]]), _step(p))
+            for p in (p for p in salts if not p.get("bag_servings")):
+                n = _floor(min(_room(p, fill), (sodium_target - sodium) / p["sodium"] + 0.5, left[p["id"]]), _step(p))
                 if p["caffeine"] and state["caffeine"] + n * p["caffeine"] > cap:
                     continue
                 if n > 0:
-                    take(p, n)
-                    b["contents"].append({"id": p["id"], "name": p["label"], "n": n, "unit": p["serving_unit"]})
-                    b["sodium"] += n * p["sodium"]
-                    b["carbs"] += n * (p["carbs"] or 0)
-                    sodium += n * p["sodium"]
-                    carbs += n * (p["carbs"] or 0)
+                    pour(b, p, n)
                     break
         for p in (p for p in usable if p["type"] == "capsule" and p["sodium"]):
             n = int(min((sodium_target - sodium) / p["sodium"] + 0.5, left[p["id"]], hours * 2))
@@ -240,7 +293,8 @@ def build_plan(inputs, profile, products, tests):
         if carb_target and carbs < carb_target * 0.9:
             warnings.append({"kind": "text", "text":
                 f"The selected products reach {carbs / hours:.0f} g/h{place}, short of your {per_hour:.0f} g/h target. "
-                f"Add about {carb_target - carbs:.0f} g of carbs from other products."})
+                f"Add about {carb_target - carbs:.0f} g of carbs from other products"
+                + (f", or raise the strongest mix you'd accept for {' and '.join(sorted(at_limit))}." if at_limit else ".")})
         if sodium_target and sodium < sodium_target * 0.7:
             warnings.append({"kind": "text", "text":
                 f"Sodium comes to {sodium:.0f} mg{place} against a target near {sodium_target:.0f} mg. "
@@ -268,6 +322,13 @@ def build_plan(inputs, profile, products, tests):
             if profile["sweat_level"] is not None else
             "Fluid targets use an average sweat rate because you haven't added a sweat test."})
 
+    after = None
+    if inputs.get("recovery"):
+        goal = recovery.targets(profile["weight_kg"], session_h, session_if, sweat_total,
+                                sum(leg["fluid_ml"] for leg in legs), sodium_conc)
+        after = recovery.build(goal, [p for p in products if p["available"] > 0], {p["id"]: p["available"] for p in products},
+                               caffeine_ok)
+
     out_legs = [{k: v for k, v in leg.items() if k != "spec"} for leg in legs]
     by_id = {p["id"]: p for p in usable}
     totals = {k: sum(leg[k] for leg in legs) for k in
@@ -278,10 +339,10 @@ def build_plan(inputs, profile, products, tests):
                   carbs_per_hour=totals["carbs"] / fuel_h if fuel_h else 0,
                   target_per_hour=totals["carb_target"] / fuel_h if fuel_h else 0, suggested=suggested,
                   loss_pct=100 * max(0, sweat_total - totals["fluid_ml"] / 1000) / profile["weight_kg"])
-    return {"legs": out_legs, "totals": totals, "warnings": warnings,
+    return {"legs": out_legs, "totals": totals, "warnings": warnings, "recovery": after,
             "items": [{"id": i, "name": by_id[i]["label"], "unit": by_id[i]["serving_unit"], "n": n,
                        "carbs": by_id[i]["carbs"] or 0, "sodium": by_id[i]["sodium"] or 0,
-                       "caffeine": by_id[i]["caffeine"] or 0} for i, n in used.items()]}
+                       "caffeine": by_id[i]["caffeine"] or 0} for i, n in used.items()] + (after["items"] if after else [])}
 
 
 def _mean_intensity(segments, a, b):

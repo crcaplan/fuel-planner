@@ -76,6 +76,24 @@ document.querySelectorAll('[data-steps]').forEach(form => {
   });
   show(+form.dataset.start, false);
 });
+// Recovery items only matter once recovery is part of the plan.
+document.querySelectorAll('[name=recovery]').forEach(box => {
+  const sync = () => box.form.querySelectorAll('[data-after]').forEach(el => { el.hidden = !box.checked; });
+  box.addEventListener('change', sync); sync();
+});
+// The product form asks about bags and water only for things you mix.
+document.querySelectorAll('[data-product]').forEach(form => {
+  const sync = () => {
+    const type = form.type.value, mix = ['drink', 'electrolyte', 'recovery'].includes(type);
+    form.querySelector('[data-protein]').hidden = type !== 'recovery';
+    form.querySelector('[data-strong]').hidden = type === 'recovery';
+    if (!mix) form.querySelector('[name=bag][value=""]').checked = true;
+    const bag = form.bag.value === 'yes';
+    form.querySelectorAll('[data-mix]').forEach(el => { el.hidden = !mix; });
+    form.querySelectorAll('[data-bag]').forEach(el => { el.hidden = (el.dataset.bag === 'yes') !== bag; });
+  };
+  form.addEventListener('change', sync); sync();
+});
 document.querySelectorAll('[data-confirm]').forEach(f =>
   f.addEventListener('submit', e => { if (!confirm(f.dataset.confirm)) e.preventDefault(); }));
 document.querySelectorAll('[data-print]').forEach(b => b.addEventListener('click', () => print()));
@@ -91,6 +109,8 @@ document.querySelectorAll('.chart').forEach(svg => {
   });
   svg.addEventListener('pointerleave', () => { tip.hidden = true; });
 });
+// On a phone the history chart scrolls sideways, so start at the newest session.
+document.querySelectorAll('.scroll:has(.had)').forEach(box => { box.scrollLeft = box.scrollWidth; });
 document.querySelectorAll('[data-busy]').forEach(f => f.addEventListener('submit', () => {
   const b = f.querySelector('button');
   b.textContent = f.dataset.busy;

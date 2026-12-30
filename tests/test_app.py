@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from fuel_planner import create_app, db, engine, feed, sweat, weather, workouts
+from fuel_planner import create_app, db, engine, feed, recovery, sweat, weather, workouts
 
 P = {**db.DEFAULTS, "ftp": 250.0}
 ZWO = b"""<workout_file><name>Over Unders</name><sportType>bike</sportType><workout>
@@ -138,9 +138,9 @@ def test_sweat_scaling():
     assert engine.sweat_rate("cycling", 5, 50, .7, False, 70, [t]) < .8
 
 
-def variant(id, title, carbs=None, sodium=None, caffeine=None, single=False, per=None, serving="1 Packet", bundle=None, ing=""):
+def variant(id, title, carbs=None, sodium=None, caffeine=None, single=False, per=None, serving="1 Packet", bundle=None, ing="", protein=None):
     fields = dict(carbohydrates=carbs, sodium=sodium, caffeine=caffeine, single_serving=str(single).lower(),
-                  servings_per_container=per, serving_size=serving, ingredients=ing)
+                  servings_per_container=per, serving_size=serving, ingredients=ing, protein=protein)
     content = [dict(variant_id=b[0], title=b[1], sku=f"s{b[0]}", quantity=b[2], handle=b[3]) for b in bundle or []]
     return {"id": f"gid://shopify/ProductVariant/{id}", "title": title, "sku": f"s{id}",
             "bundleContent": {"value": json.dumps(content)} if bundle else None,
@@ -516,7 +516,7 @@ def test_demo_pantry(client):
     with client.app.app_context():
         items = db.pantry()
         assert len(items) >= 10 and all(p["demo"] and not p["incomplete"] and p["stock"] > 0 for p in items)
-        assert {p["type"] for p in items} == {"gel", "chew", "solid", "drink", "electrolyte", "capsule"}
+        assert {p["type"] for p in items} == {"gel", "chew", "solid", "drink", "electrolyte", "capsule", "recovery"}
         ids = [str(p["id"]) for p in items]
     assert "already has products" in client.send("/pantry/demo").text
     r = client.send("/plans/new", sport="cycling", start_at="2099-06-01T08:00", bike_minutes="180", carbs="80", product=ids,
@@ -583,3 +583,247 @@ def test_failed_plan_keeps_what_you_typed(client):
     assert 'name="bike_bottle_size" type="number" value="21"' in r.text
     assert re.findall(r'name="product" value="(\d)" (checked)?', r.text) == [("1", ""), ("2", "checked")]
     assert re.search(r'value="indoor" checked', r.text)
+
+
+# --- Bags of powder ------------------------------------------------------------------------
+
+BAGS = page_html("acme-carb-mix", "Acme Carb Mix (Non-Caffeinated)", "Hydration", "Hydration", [
+    variant(30, "Lemon / Single Serving", 50, 200, 0, True, 1), variant(31, "Lemon / 16 Serving Bag", 50, 200, 0, False, 16, "2 Scoops"),
+    variant(32, "Lemon / Box of 8", 50, 200, 0, False, 8), variant(33, "Plum / 16 Serving Bag", serving=""),
+    variant(34, "Lemon / 2 Bags", bundle=[(31, "Lemon / 16 Serving Bag", 2, "acme-carb-mix")]),
+    variant(35, "Lemon / 18 Servings", 60, 380, 0, False, 20, "64g")], "Mix 1 serving in 16oz of water")
+
+
+def bag(id=1, carbs=25, sodium=100, available=32, mix=236.5, **more):
+    return {**product(id, "drink", carbs, sodium, available=available, unit="scoop", mix=mix), "bag_servings": 16,
+            "serving_scoops": 2, "strong_ml": 0, **more}
+
+
+def test_bags_are_told_apart_from_packets():
+    page = feed.parse_page(BAGS, "acme-carb-mix")
+
+    def held(title):
+        items, _, problem = feed.contents(page, feed.find_variant(page, title), None)
+        return items[0][0], items[0][1], problem
+    item, n, problem = held("Lemon / 16 Serving Bag")
+    assert (n, problem, item["bag_servings"], item["serving_scoops"], item["serving_unit"]) == (1, "", 16, 2, "scoop")
+    assert (item["carbs"], item["sodium"], item["mix_ml"], item["flavor"], item["label_ok"]) == (25, 100, 236.5, "Lemon", 1)
+    assert held("Lemon / 2 Bags")[1] == 2 and held("Lemon / 2 Bags")[0]["bag_servings"] == 16
+    assert held("Lemon / Box of 8")[1] == 8 and not held("Lemon / Box of 8")[0]["bag_servings"]
+    assert held("Plum / 16 Serving Bag")[0]["serving_scoops"] == 2 and not held("Plum / 16 Serving Bag")[0]["label_ok"]
+    item, _, problem = held("Lemon / 18 Servings")
+    assert "says 18 servings, but the label says 20" in problem and "by weight (64g)" in item["label_note"]
+
+
+@pytest.mark.parametrize("hours,carbs,temp,bottles", [(1.5, 40, 15, 1), (3, 60, 22, 2), (3, 90, 30, 3), (5, 80, 25, 2)])
+def test_scoops_are_even_and_within_the_limit(hours, carbs, temp, bottles):
+    for limit in (0, 120, 400):
+        r = engine.build_plan(inputs(hours, carbs=carbs, temp=temp, bottles=bottles), P, [bag(strong_ml=limit)], [])
+        mixed = [(b["ml"], b["contents"][0]["n"]) for b in r["legs"][0]["bottles"] if b["contents"]]
+        assert len(mixed) == len(r["legs"][0]["bottles"]) and len({n for _, n in mixed}) == 1
+        ml, n = mixed[0]
+        assert n * 2 == int(n * 2) and n * (limit or 236.5 / 1.1) <= ml * 1.05
+        assert sum(n for _, n in mixed) <= 32
+        assert r["totals"]["carbs"] <= carbs * hours + 0.25 * 25 * len(mixed) + 1
+
+
+def test_a_higher_limit_allows_more_and_is_suggested():
+    label = engine.build_plan(inputs(3, carbs=90), P, [bag(mix=473)], [])
+    strong = engine.build_plan(inputs(3, carbs=90), P, [bag(mix=473, strong_ml=100)], [])
+    assert strong["totals"]["carbs"] > label["totals"]["carbs"] * 1.5
+    assert any("raise the strongest mix" in w.get("text", "") for w in label["warnings"])
+    assert not any("raise the strongest mix" in w.get("text", "") for w in strong["warnings"])
+
+
+def test_carb_source_changes_the_mix():
+    def drunk(source, pantry):
+        r = engine.build_plan({**inputs(3, carbs=60), "carb_source": source}, P, pantry, [])
+        return sum(b["carbs"] for b in r["legs"][0]["bottles"]), r["totals"]["carbs"]
+    pantry = [bag(), product(2, "gel", 25)]
+    drink, half, food = (drunk(s, pantry) for s in ("drink", "half", "food"))
+    assert drink[0] > half[0] > food[0]
+    assert all(total == pytest.approx(180, abs=20) for _, total in (drink, half, food))
+    # With no food to make up the difference, bottles carry it all.
+    assert drunk("food", [bag()]) == drunk("drink", [bag()])
+
+
+def test_salt_from_a_bag_is_even_too():
+    salt = {**bag(3, carbs=0, sodium=500, mix=500), "type": "electrolyte"}
+    r = engine.build_plan(inputs(3, carbs=60), P, [salt, product(2, "gel", 25)], [])
+    amounts = {tuple(c["n"] for c in b["contents"]) for b in r["legs"][0]["bottles"]}
+    assert len(amounts) == 1 and amounts != {()}
+
+
+def test_bag_from_import_to_empty(client, monkeypatch):
+    monkeypatch.setitem(SHOP, "acme-carb-mix", BAGS)
+    r = client.send("/pantry/import", email="Acme Carb Mix (Non-Caffeinated)\nLemon / 16 Serving Bag\nx 1")
+    assert "Bag of 16 servings, 2 scoops each" in r.text and fields(r, "count") == {"count_0": "1"}
+    client.send("/pantry/import", preview=preview_id(r), count_0="1")
+    name = "Acme Carb Mix (Non-Caffeinated)"
+    assert stock(client)[name]["stock"] == 32 and stock(client)[name]["servings"] == 16
+    assert "<b>16</b> of 16 servings left" in client.get("/pantry").text
+    day = (datetime.now() + timedelta(days=1)).strftime("%Y-%m-%dT08:00")
+    r = client.send("/plans/new", sport="cycling", start_at=day, bike_minutes="120", carbs="50", product="1", weather_mode="indoor")
+    assert "scoops Acme Carb Mix" in r.text and "Label strength" in r.text
+    client.send("/plans/1/log", minutes="120", fluid="40", used_1="4.5")
+    assert stock(client)[name]["stock"] == 27.5
+    assert "<b>13.8</b> of 16 servings left" in client.get("/pantry").text
+
+    # The form speaks in servings; saving it untouched changes nothing.
+    page = client.get("/pantry/1").text
+    form = dict(re.findall(r'<input name="(\w+)"[^>]*? value="([^"]*)"', page))
+    form.update(type="drink", bag="yes", dual_source="yes")
+    assert form["carbs"] == "50.0" and form["stock"] == "13.75" and form["mix"] == "16.0"
+    client.send("/pantry/1", **form)
+    p = stock(client)[name]
+    assert (p["stock"], p["carbs"], p["serving_scoops"], p["bag_servings"], p["strong_ml"]) == (27.5, 25, 2, 16, 0)
+    client.send("/pantry/1", **{**form, "stock": "8", "strongest": "4"})
+    p = stock(client)[name]
+    assert p["stock"] == 16 and p["strong_ml"] == pytest.approx(24 * 29.5735 / 4)
+    client.send("/pantry", was_1="16", count_1="0")
+    assert stock(client)[name]["stock"] == 0
+    assert "Only drink, electrolyte" in client.send("/pantry/new", name="X", type="gel", carbs="5", sodium="5", bag="yes").text
+
+
+def test_unmatched_bag_of_powder_is_not_gear():
+    for variant, status in (("Lime / 16 Serving Bag", "unknown"), ("1 Bag", "unknown"), ("Musette Bag", "gear")):
+        assert feed.resolve_line({"name": "Gone", "variant": variant, "qty": 1}, [], None)["status"] == status
+
+
+def test_history_chart(client):
+    add_products(client)
+    for n, gut in ((1, 2), (2, 4)):
+        client.send("/plans/new", sport="cycling", start_at=f"2026-06-0{n}T08:00", bike_minutes="120", carbs="60",
+                    product=["1", "2"], weather_mode="indoor")
+        client.send(f"/plans/{n}/log", minutes="120", fluid="40", used_1=str(2 * n), gut=str(gut))
+        assert ('class="had"' in client.get("/history").text) == (n == 2)
+    page = client.get("/history").text
+    assert page.count('class="had"') == 2 and "▲ Gut 2/5" in page and page.index("Jun 1</text>") < page.index("Jun 2</text>")
+    client.send("/plans/1/log", minutes="120", fluid="40")
+    client.send("/plans/2/log", minutes="120", fluid="40")
+    assert client.get("/history").status_code == 200   # nothing eaten at all
+
+
+# --- Packs and recovery --------------------------------------------------------------------
+
+PACKS = {
+    "acme-shake": page_html("acme-shake", "Acme Recovery Mix", "Protein", "Protein", [
+        variant(40, "Cocoa / Single Serving", 34, 250, 0, True, 1, protein=20),
+        variant(41, "Cocoa / 12 Servings", 34, 250, 0, False, 12, "2 Scoops", protein=20)], "Mix with 12oz of water"),
+    "acme-monday": page_html("acme-monday", "Acme Cyber Monday Packs", "Pack", "Deals", [
+        variant(50, "24x Gels", bundle=[(1, "Lime / Single Packet", 16, "acme-chews"), (2, "Cola", 8, "acme-chews")]),
+        variant(51, "6x Gels"), variant(52, "12x Combo Pack"),
+        variant(53, "3 Pack", bundle=[(11, "8 Servings", 1, "acme-hydration"), (41, "Cocoa / 12 Servings", 1, "acme-shake"),
+                                      (90, "Acme Bottle", 1, "acme-bottle")]),
+        variant(54, "2 Bottles", bundle=[(90, "Acme Bottle", 2, "acme-bottle")])]),
+    "acme-big-scoop": page_html("acme-big-scoop", "Acme Big Mix", "Hydration", "Hydration", [
+        variant(60, "Lime / 16 Serving Bag", 50, 200, 0, False, 16, "2 Scoops")],
+        "Per seven scoops of this product, there is 100 grams of carbs. Mix with 16oz of water"),
+}
+
+
+@pytest.fixture
+def shopper(client, monkeypatch):
+    for handle, page in PACKS.items():
+        monkeypatch.setitem(SHOP, handle, page)
+    return client
+
+
+def test_cyber_monday_pack_from_an_email(shopper):
+    r = shopper.send("/pantry/import", email="Acme Cyber Monday Packs - 24x Gels\nAcme Cyber Monday Packs\n24x Gels\nx 2")
+    assert "Acme Energy Chews, Lime" in r.text and fields(r, "count") == {"count_0": "32", "count_1": "16"}
+    r = shopper.send("/pantry/import", email="Acme Cyber Monday Packs - 3 Pack\nAcme Cyber Monday Packs\n3 Pack\nx 1")
+    assert "Left out: 1 × Acme Bottle" in r.text
+    shopper.send("/pantry/import", preview=preview_id(r), **fields(r, "count"))
+    shake = stock(shopper)["Acme Recovery Mix"]
+    assert (shake["type"], shake["protein"], shake["stock"], shake["servings"]) == ("recovery", 10, 24, 12)
+    r = shopper.send("/pantry/import", email="Acme Cyber Monday Packs - 2 Bottles\nAcme Cyber Monday Packs\n2 Bottles\nx 1")
+    assert "Nothing in this pack" in r.text
+
+
+def test_pack_without_listed_contents_asks_for_counts(shopper):
+    page = shop("acme-monday")
+    items, _, problem = feed.contents(page, feed.find_variant(page, "6x Gels"), shop)
+    assert [(i["flavor"], n) for i, n in items] == [("Lime", 0), ("Cola (with Caffeine)", 0)] and "doesn't list" in problem
+    assert len(feed.contents(page, feed.find_variant(page, "12x Combo Pack"), shop)[0]) == 4   # anything the other packs hold
+
+
+def test_pack_by_link(shopper):
+    url = "https://thefeed.com/products/acme-monday?utm_source=x"
+    r = shopper.send("/pantry/add", url=url)
+    assert "Which pack did you get?" in r.text and 'name="preview"' not in r.text
+    r = shopper.send("/pantry/add", url=url, pack="50", packs="1")
+    assert fields(r, "count") == {"count_0": "16", "count_1": "8"}
+    assert "Added 24" in shopper.send("/pantry/add", preview=preview_id(r), **fields(r, "count")).text
+
+
+def test_conflicting_scoop_sizes_and_your_own_label(shopper):
+    email = "Acme Big Mix\nLime / 16 Serving Bag\nx 1"
+    r = shopper.send("/pantry/import", email=email)
+    assert "two different scoop sizes" in r.text and "7 scoops are 100 g" in r.text
+    shopper.send("/pantry/import", preview=preview_id(r), count_0="1")
+    assert stock(shopper)["Acme Big Mix"]["incomplete"]
+    shopper.send("/pantry/1", name="Acme Big Mix", flavor="Lime", type="drink", bag="yes", bag_servings="8", serving_scoops="7",
+                 carbs="100", sodium="400", stock="8", mix="20", strongest="7")
+    p = stock(shopper)["Acme Big Mix"]
+    assert (p["stock"], p["incomplete"]) == (56, False) and p["carbs"] == pytest.approx(100 / 7)
+    # Buying another bag keeps the corrected label and adds a bag of that size.
+    r = shopper.send("/pantry/import", email=email)
+    assert "Bag of 8 servings, 7 scoops each" in r.text
+    shopper.send("/pantry/import", preview=preview_id(r), count_0="1")
+    p = stock(shopper)["Acme Big Mix"]
+    assert (p["stock"], p["serving_scoops"]) == (112, 7)
+
+
+def test_recovery_is_planned_held_and_logged_apart(client):
+    add_products(client)
+    client.send("/pantry/new", name="Shake", type="recovery", carbs="34", sodium="250", protein="20", stock="6", serving_unit="packet")
+    day = (datetime.now() + timedelta(days=1)).strftime("%Y-%m-%dT08:00")
+    form = dict(sport="cycling", start_at=day, bike_minutes="180", carbs="60", product=["1", "2", "3"], weather_mode="indoor")
+    r = client.send("/plans/new", **form)
+    assert "Recovery <small>" not in r.text and stock(client)["Shake"]["held"] == 0
+    r = client.send("/plans/new", **form, recovery="on")
+    assert "Recovery <small>" in r.text and "To make up the rest" in r.text
+    assert "Shake" not in r.text.split("Pack this")[1].split("</section>")[0]
+    assert stock(client)["Shake"]["held"] == 1
+    client.send("/plans/2/log", minutes="180", fluid="60", used_1="4", used_3="1")
+    with client.app.app_context():
+        assert db.one("SELECT carbs FROM logs")["carbs"] == 100       # the gels, not the shake
+    assert stock(client)["Shake"]["stock"] == 5
+    assert "Recovery <small>" not in client.send("/plans/1/adjust", **form).text
+
+
+@pytest.mark.parametrize("weight", [50, 70, 95])
+def test_recovery_targets(weight):
+    goal = recovery.targets(weight, 3, 0.7, 3.0, 1500, 900)
+    assert goal["carbs"] == pytest.approx(0.8 * weight) and 20 <= goal["protein"] <= 40 and goal["fluid_ml"] == 1875
+    assert goal["sodium"] == pytest.approx(1350)
+    assert recovery.targets(weight, 8, 0.7, 9.0, 3000, 900)["fluid_ml"] == 2000
+    assert recovery.targets(weight, 1, 0.6, 1.0, 1200, 900)["fluid_ml"] == 0
+    plan = recovery.build(goal, [], {})
+    assert not plan["items"] and len(plan["foods"]) == 3
+    assert all(f["protein"] >= 15 for f in plan["foods"])
+
+
+def test_recovery_powder_comes_in_half_scoops():
+    mix = {**bag(4, carbs=17, sodium=125, available=5), "type": "recovery", "protein": 10}
+    plan = recovery.build(recovery.targets(70, 3, 0.7, 2, 1000, 900), [mix], {4: 5})
+    n = plan["items"][0]["n"]
+    assert n * 2 == int(n * 2) and 0 < n <= 4 and plan["got"]["protein"] == 10 * n
+
+
+def test_drink_gels_are_gels():
+    page = feed.parse_page(page_html("x", "Acme Drink Gel", "Gels", "Carbs", [variant(1, "Cola / Single Serving", 30, 200, 80, True, 1, "1 Gel")]), "x")
+    item = feed.make_item(page, page["variants"][0])
+    assert (item["type"], item["serving_unit"]) == ("gel", "gel")
+
+
+def test_a_doubtful_bag_does_not_hide_the_rest_of_a_pack(shopper, monkeypatch):
+    monkeypatch.setitem(SHOP, "acme-mixed", page_html("acme-mixed", "Acme Mixed Pack", "Pack", "Deals", [
+        variant(70, "2 Pack", bundle=[(60, "Lime / 16 Serving Bag", 1, "acme-big-scoop"), (1, "Lime", 6, "acme-chews")]),
+        variant(71, "8x Waffles")]))
+    page = shop("acme-mixed")
+    items, _, problem = feed.contents(page, page["variants"][0], shop)
+    assert [n for _, n in items] == [1, 6] and "Acme Big Mix: The Feed gives two" in problem
+    items, _, problem = feed.contents(page, page["variants"][1], shop)
+    assert not items and "by its own link" in problem
