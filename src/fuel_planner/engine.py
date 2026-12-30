@@ -6,6 +6,7 @@ The tunable numbers are the constants below.
 import math
 from datetime import datetime, timedelta
 
+from . import sweat
 from .weather import average
 from .workouts import intensity_at, intensity_factor, total_seconds
 
@@ -27,8 +28,9 @@ def sweat_factor(temp, rh, intensity, indoor=False):
     return heat * min(1.6, max(0.5, intensity / 0.7))
 
 
-def sweat_rate(sport, temp, rh, intensity, indoor, weight_kg, tests):
-    """Litres per hour, scaled from the most comparable sweat tests."""
+def sweat_rate(sport, temp, rh, intensity, indoor, weight_kg, tests, level=None):
+    """Litres per hour, scaled from the most comparable sweat tests. Without any, `level` (0 to 2)
+    is how much the athlete says they sweat."""
     now = sweat_factor(temp, rh, intensity, indoor)
     if tests:
         total = weight = 0.0
@@ -41,6 +43,8 @@ def sweat_rate(sport, temp, rh, intensity, indoor, weight_kg, tests):
         rate = total / weight
     else:
         rate = 0.75 * (weight_kg / 70) ** 0.7 * now * (1.1 if sport == "running" else 1)
+        if level is not None:
+            rate *= sweat.SWEAT_SCALE[int(level)]
     return min(3.0, max(0.2, rate))
 
 
@@ -82,7 +86,7 @@ def build_plan(inputs, profile, products, tests):
                      start + timedelta(seconds=offset + secs))
         drinks = spec["sport"] != "swimming"
         rate = (sweat_rate(spec["sport"], wx["temp"], wx["rh"], intensity, weather["mode"] == "indoor",
-                           profile["weight_kg"], tests) if drinks else 0.3)
+                           profile["weight_kg"], tests, profile["sweat_level"]) if drinks else 0.3)
         legs.append({"sport": spec["sport"], "seconds": secs, "offset": offset, "intensity": intensity,
                      "weather": wx, "sweat_lph": rate, "events": [], "bottles": [], "spec": spec,
                      "drinks": drinks})
@@ -98,7 +102,8 @@ def build_plan(inputs, profile, products, tests):
     share = 0.4 if session_h < 1.25 else min(MAX_REPLACE, max(MIN_REPLACE, needed / drinkable if drinkable else 0))
 
     sodium_test = next((t["sodium"] for t in sorted(tests, key=lambda t: t["date"], reverse=True) if t["sodium"]), None)
-    sodium_conc = sodium_test or DEFAULT_SODIUM
+    sodium_conc = sodium_test or profile["sodium_est"] or DEFAULT_SODIUM
+    sodium_from = "your sweat test" if sodium_test else "your answers" if profile["sodium_est"] else "an average athlete"
     cap = CAFFEINE_PER_KG * profile["weight_kg"]
     if profile["caffeine_cap"]:
         cap = min(cap, profile["caffeine_cap"])
@@ -259,6 +264,8 @@ def build_plan(inputs, profile, products, tests):
             "It will be freezing. Keep gels against your body and use insulated bottles."})
     if not tests:
         warnings.append({"kind": "text", "text":
+            "Fluid targets are estimated from how much you say you sweat. A weigh-in before and after a session is more accurate."
+            if profile["sweat_level"] is not None else
             "Fluid targets use an average sweat rate because you haven't added a sweat test."})
 
     out_legs = [{k: v for k, v in leg.items() if k != "spec"} for leg in legs]
@@ -267,7 +274,7 @@ def build_plan(inputs, profile, products, tests):
               ("carbs", "sodium", "fluid_ml", "fluid_target", "carb_target", "sodium_target")}
     fuel_h = sum(leg["seconds"] for leg in legs if leg["drinks"]) / 3600
     totals.update(hours=session_h, fuel_hours=fuel_h, caffeine=state["caffeine"], intensity=session_if,
-                  sweat_l=sweat_total, sodium_conc=sodium_conc, sodium_tested=bool(sodium_test),
+                  sweat_l=sweat_total, sodium_conc=sodium_conc, sodium_from=sodium_from,
                   carbs_per_hour=totals["carbs"] / fuel_h if fuel_h else 0,
                   target_per_hour=totals["carb_target"] / fuel_h if fuel_h else 0, suggested=suggested,
                   loss_pct=100 * max(0, sweat_total - totals["fluid_ml"] / 1000) / profile["weight_kg"])

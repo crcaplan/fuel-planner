@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from fuel_planner import create_app, db, engine, feed, weather, workouts
+from fuel_planner import create_app, db, engine, feed, sweat, weather, workouts
 
 P = {**db.DEFAULTS, "ftp": 250.0}
 ZWO = b"""<workout_file><name>Over Unders</name><sportType>bike</sportType><workout>
@@ -450,3 +450,95 @@ def test_cold_sessions_still_use_drink_mix():
     r = engine.build_plan(inputs(1.5, i=.65, temp=1, carbs=80), P, [product(1, "gel", 25), product(2, "drink", 40, 200, unit="packet")], [])
     assert any(i["id"] == 2 for i in r["items"])
     assert r["totals"]["fluid_ml"] / 1000 <= 0.8 * r["totals"]["sweat_l"] + 1e-6
+
+
+QUIZ = ["amount", "heat", "thirst", "salt", "headache", "gut", "cramps", "dizzy", "sting"]
+
+
+def test_sodium_scale():
+    def score(v):
+        return sweat.estimate(dict.fromkeys(QUIZ, v))
+    assert (score(0), score(1), score(2)) == (350, 900, 1800)
+    mixed = sweat.estimate({**dict.fromkeys(QUIZ, 1), "salt": 2})
+    assert 900 < mixed <= 1000     # one answer can't swing it far
+
+
+def test_salt_chews_are_not_mixed_into_bottles():
+    page = {**shop("acme-hydration"), "title": "Acme Salt Chews"}
+    assert feed.item_type(page, 2, "packet") == "capsule"
+
+
+def make_plan(client, **extra):
+    client.send("/plans/new", sport="cycling", start_at="2099-06-01T08:00", bike_minutes="180", carbs="60",
+                weather_mode="manual", temp="75", rh="50", product=["1", "2"], **extra)
+    with client.app.app_context():
+        return json.loads(db.one("SELECT result FROM plans ORDER BY id DESC")["result"])["totals"]
+
+
+def test_questionnaire_feeds_plans_and_lab_test_wins(client):
+    add_products(client)
+    base = make_plan(client)
+    assert client.send("/sweat/estimate", amount="2").status_code == 400
+    r = client.send("/sweat/estimate", **dict.fromkeys(QUIZ, "2"))
+    assert "1800" in r.json["html"]
+    salty = make_plan(client)
+    assert salty["sodium_conc"] == 1800 and salty["sweat_l"] == pytest.approx(base["sweat_l"] * 1.4)
+    assert 'value="2" required checked' in client.get("/sweat").text
+    client.send("/sweat", date="2026-12-01", sport="cycling", minutes="60", pre="155", post="153.5", temp="70", rh="50", sodium="700")
+    tested = make_plan(client)
+    assert tested["sodium_conc"] == 700 and tested["sodium_from"] == "your sweat test"
+    client.send("/sweat/estimate/clear")
+    with client.app.app_context():
+        assert db.profile()["sodium_est"] is None and db.profile()["sweat_level"] is None
+
+
+def test_setup_list(client):
+    assert client.get("/").text.count('class="box"') == 3 and "✓" not in client.get("/").text
+    add_products(client)
+    assert client.get("/").text.count("✓") == 1
+    assert "Finish setting up" not in client.send("/setup/hide").text
+    assert "Finish setting up" in client.send("/setup/show").text
+    client.send("/sweat/estimate", **dict.fromkeys(QUIZ, "1"))
+    client.send("/profile", weight="160", ftp="260", lthr="168", max_hr="188", pace="7:30", bike_speed="18",
+                bike_bottles="2", bike_size="26", run_bottles="1", run_size="17")
+    assert "Finish setting up" not in client.get("/").text
+
+
+def test_demo_pantry(client):
+    assert stock(client) == {} and "Load a demo pantry" in client.get("/").text
+    client.send("/pantry/demo")
+    with client.app.app_context():
+        items = db.pantry()
+        assert len(items) >= 10 and all(p["demo"] and not p["incomplete"] and p["stock"] > 0 for p in items)
+        assert {p["type"] for p in items} == {"gel", "chew", "solid", "drink", "electrolyte", "capsule"}
+        ids = [str(p["id"]) for p in items]
+    assert "already has products" in client.send("/pantry/demo").text
+    r = client.send("/plans/new", sport="cycling", start_at="2099-06-01T08:00", bike_minutes="180", carbs="80", product=ids,
+                    weather_mode="indoor")
+    assert "Pack this" in r.text and "short of your" not in r.text
+    client.send("/pantry/new", name="Mine", type="gel", carbs="25", sodium="1", stock="3")
+    client.send("/pantry/demo/remove")
+    assert list(stock(client)) == ["Mine"]
+    for url in ("/", "/plans/1", "/plans/1/log", "/pantry"):
+        assert client.get(url).status_code == 200
+
+
+def test_importing_a_demo_product_makes_it_real(client, monkeypatch):
+    client.send("/pantry/demo")
+    with client.app.app_context():
+        p = db.pantry()[0]
+        db.get().execute("UPDATE products SET sku = 's1' WHERE id = ?", (p["id"],))
+        db.get().commit()
+    r = client.send("/pantry/import", email="Acme Energy Chews\nLime / Single Packet\nx 2")
+    client.send("/pantry/import", preview=preview_id(r), **fields(r, "count"))
+    with client.app.app_context():
+        p = next(x for x in db.pantry() if x["sku"] == "s1")
+        assert p["stock"] == 2 and not p["demo"]
+
+
+def test_delete_buttons(client):
+    add_products(client)
+    make_plan(client)
+    assert 'aria-label="Delete Cycling on Jun 1"' in client.get("/").text
+    assert '<button class="btn danger">Delete plan</button>' in client.get("/plans/1").text
+    assert "Plan deleted." in client.send("/plans/1/delete").text

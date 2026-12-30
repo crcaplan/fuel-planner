@@ -33,3 +33,26 @@ document.querySelectorAll('[data-busy]').forEach(f => f.addEventListener('submit
   setTimeout(() => { b.disabled = true; });
 }));
 addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+const quiz = document.getElementById('quiz');
+if (quiz) {
+  const form = quiz.querySelector('[data-quiz]'), error = quiz.querySelector('[data-error]');
+  const questions = quiz.querySelector('[data-questions]'), result = quiz.querySelector('[data-result]');
+  document.querySelectorAll('[data-open=quiz]').forEach(b => b.addEventListener('click', () => {
+    questions.hidden = false; result.hidden = error.hidden = true;
+    quiz.showModal(); quiz.scrollTop = 0;
+  }));
+  quiz.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => quiz.close()));
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    let reply;
+    try {
+      const r = await fetch(form.action, {method: 'POST', body: new FormData(form)});
+      reply = await r.json();
+    } catch { reply = {error: "That didn't save. Reload the page and try again."}; }
+    if (reply.error) { error.textContent = reply.error; error.hidden = false; return; }
+    quiz.querySelector('[data-html]').innerHTML = document.getElementById('sodium').innerHTML = reply.html;
+    document.querySelector('[data-open=quiz]').textContent = 'Answer again';
+    questions.hidden = true; result.hidden = false; quiz.scrollTop = 0;
+    result.querySelector('button').focus();
+  });
+}

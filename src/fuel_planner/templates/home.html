@@ -1,12 +1,16 @@
 {% extends 'base.html' %}{% block main %}
 <h1 class="hero">What are you fueling next?</h1>
-{% if not (profile.saved and pantry and tests) %}<section class="panel"><h2>Finish setting up</h2><ul class="todo">
-<li class="{{ 'done' if profile.saved }}"><a href="{{ url_for('.profile') }}">Add your weight, thresholds and bottles</a></li>
-<li class="{{ 'done' if pantry }}"><a href="{{ url_for('.import_order') }}">Fill your pantry from an order email</a>, or <a href="{{ url_for('.add_from_feed') }}">add products by link</a></li>
-<li class="{{ 'done' if tests }}"><a href="{{ url_for('.sweat') }}">Add a sweat test</a> for personal fluid and sodium targets</li></ul></section>{% endif %}
-{% macro plans(items, action) %}<div class="list">{% for p in items %}<a class="item" href="{{ url_for(action, plan_id=p.id) }}">
-<span><b>{{ p.title }}</b><small>{{ p.start_at|when }} · {{ SPORTS[p.sport] }} · {{ (p.totals.hours*60)|minutes }}</small></span>
-<span class="figs">{{ p.totals.carbs_per_hour|round|int }} g/h</span></a>{% endfor %}</div>{% endmacro %}
+{% macro step(done) %}<li class="{{ 'done' if done }}"><span class="box" aria-hidden="true">{{ '✓' if done }}</span><span>{% if done %}<span class="sr">Done: </span>{% endif %}{{ caller() }}</span></li>{% endmacro %}
+{% set sweat_done = tests or profile.sodium_est %}
+{% if not profile.hide_setup and not (profile.saved and pantry and sweat_done) %}<section class="panel"><div class="head"><h2>Finish setting up</h2><form method="post" action="{{ url_for('.setup', action='hide') }}">{{ m.token() }}<button class="link">Clear this list</button></form></div><ul class="todo">
+{% call step(profile.saved) %}<a href="{{ url_for('.profile') }}">Add your weight, thresholds and bottles</a>{% endcall %}
+{% call step(pantry) %}<a href="{{ url_for('.import_order') }}">Fill your pantry from an order email</a>, or <a href="{{ url_for('.add_from_feed') }}">add products by link</a>{% endcall %}
+{% call step(sweat_done) %}<a href="{{ url_for('.sweat') }}">Add a sweat test or answer a few questions</a> for personal sodium targets{% endcall %}</ul>
+{% if not pantry %}<form method="post" action="{{ url_for('.load_demo') }}">{{ m.token() }}<p>Just looking around? <button class="btn quiet">Load a demo pantry</button></p></form>{% endif %}</section>{% endif %}
+{% macro plans(items, action) %}<div class="list">{% for p in items %}<div class="item"><a class="main" href="{{ url_for(action, plan_id=p.id) }}">
+<b>{{ p.title }}</b><small>{{ p.start_at|when }} · {{ SPORTS[p.sport] }} · {{ (p.totals.hours*60)|minutes }}</small></a>
+<span class="figs">{{ p.totals.carbs_per_hour|round|int }} g/h</span>
+<form method="post" action="{{ url_for('.delete_plan', plan_id=p.id) }}" data-confirm="Delete “{{ p.title }}”?">{{ m.token() }}<button class="icon trash" aria-label="Delete {{ p.title }}" title="Delete plan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg></button></form></div>{% endfor %}</div>{% endmacro %}
 {% if to_log %}<section><h2>Ready to log</h2>{{ plans(to_log, '.log_plan') }}</section>{% endif %}
 <section><h2>Upcoming</h2>{% if upcoming %}{{ plans(upcoming, '.plan') }}{% else %}<p class="muted">No upcoming plans. <a href="{{ url_for('.new_plan') }}">Plan a workout</a>.</p>{% endif %}</section>
 {% if reorder %}<section><h2>Time to reorder</h2><div class="list">{% for p in reorder %}<div class="item"><span><b>{{ p.name }}</b>

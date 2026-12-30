@@ -4,7 +4,7 @@
 <div class="acts"><button class="btn quiet" type="button" data-print>Print</button><a class="btn" href="{{ url_for('.log_plan', plan_id=plan.id) }}">{{ 'Edit log' if log else 'Log how it went' }}</a></div></div>
 <dl class="stats"><div><dt>Carbs</dt><dd>{{ t.carbs_per_hour|round|int }} <small>g/h</small></dd><p>{{ t.carbs|round|int }} g total, target {{ t.target_per_hour|round|int }} g/h</p></div>
 <div><dt>Fluid</dt><dd>{{ show(t.fluid_ml / t.fuel_hours if t.fuel_hours else 0, 'volume') }} <small>{{ u.volume }}/h</small></dd><p>{{ show(t.fluid_ml, 'volume') }} {{ u.volume }} total</p></div>
-<div><dt>Sodium</dt><dd>{{ (t.sodium / t.fuel_hours if t.fuel_hours else 0)|round|int }} <small>mg/h</small></dd><p>{{ t.sodium|round|int }} mg total{% if t.sodium_target %}, target {{ t.sodium_target|round|int }}{% endif %}</p></div>
+<div><dt>Sodium</dt><dd>{{ (t.sodium / t.fuel_hours if t.fuel_hours else 0)|round|int }} <small>mg/h</small></dd><p>{{ t.sodium|round|int }} mg total{% if t.sodium_target %}, target {{ t.sodium_target|round|int }}{% endif %}{% if t.sodium_from %}. Based on {{ t.sodium_from }}{% endif %}</p></div>
 <div><dt>Caffeine</dt><dd>{{ t.caffeine|round|int }} <small>mg</small></dd><p>Whole session</p></div></dl>
 {% if wx.note %}<p class="flash error">{{ wx.note }}</p>{% endif %}
 {% if plan.result.warnings %}<ul class="warn">{% for w in plan.result.warnings %}<li>{% if w.kind == 'fluid' %}You can carry {{ show(w.short_ml, 'volume') }} {{ u.volume }} less than you should drink{{ w.leg }}. Plan {{ w.refills if w.refills > 0 else 1 }} more bottle{{ 's' if w.refills > 1 }} or refills.{% else %}{{ w.text }}{% endif %}</li>{% endfor %}</ul>{% endif %}
@@ -25,5 +25,5 @@
 {% set h = wx.hours[0] %}{{ m.weather_fields(wx.mode, plan.inputs.place, show(h.temp, 'temp'), h.rh|round|int) }}
 {% for leg in plan.inputs.legs if leg.sport != 'swimming' %}<h3>{{ {'cycling':'Bike','running':'Run'}[leg.sport] }}</h3>{{ m.carry('leg' ~ plan.inputs.legs.index(leg) ~ '_', leg.bottles, leg.bottle_ml, leg.refills, leg.plain, leg.carbs_per_hour|num if leg.carbs_per_hour is not none else '', plan.inputs.legs|length > 1) }}{% endfor %}
 <h3>Use from my pantry</h3>{{ m.products(pantry, plan.inputs.product_ids) }}<button class="btn">Update plan</button></form></details>{% endif %}
-<form class="noprint" method="post" action="{{ url_for('.delete_plan', plan_id=plan.id) }}" data-confirm="Delete this plan{{ ' and its log' if log }}?">{{ m.token() }}<button class="link">Delete plan</button></form>
+<form class="noprint" method="post" action="{{ url_for('.delete_plan', plan_id=plan.id) }}" data-confirm="Delete this plan{{ ' and its log' if log }}?">{{ m.token() }}<button class="btn danger">Delete plan</button></form>
 {% endblock %}

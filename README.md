@@ -20,6 +20,15 @@ contains. Gear is left out. Anything that can't be established is flagged for yo
 This depends on how The Feed's pages are built today. If they change, `parse_page` in `src/fuel_planner/feed.py` is the
 place to look; products can always be entered by hand.
 
+New here? **Load a demo pantry** fills an empty pantry with sample products, which you can remove in one click. The
+products are in `src/fuel_planner/demo_pantry.json`.
+
+## Sodium estimate
+
+Without a sweat test, a short questionnaire estimates sweat sodium. The questions follow the
+[sodium chart](https://www.featherstonenutrition.com/sodium/) by sports dietitian Meghann Featherstun, who isn't
+affiliated with this project. The scoring is this app's own: see `src/fuel_planner/sweat.py`.
+
 ## Outside services
 
 Open-Meteo gets the place you type or a rounded route start (about 1 km) and the date. The Feed gets requests for its

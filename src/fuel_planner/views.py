@@ -5,13 +5,13 @@ from pathlib import Path
 
 from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, url_for
 
-from . import db, feed, units, weather, workouts
+from . import db, feed, sweat as sweat_model, units, weather, workouts
 from .chart import profile_chart
 from .engine import build_plan
 
 bp = Blueprint("main", __name__)
 TYPES = {"gel": "Gel", "chew": "Chews", "solid": "Bar or solid", "drink": "Carb drink mix",
-         "electrolyte": "Electrolyte mix", "capsule": "Capsule"}
+         "electrolyte": "Electrolyte mix", "capsule": "Salt capsule or chew"}
 EFFORTS = [(0.55, "Recovery"), (0.65, "Endurance"), (0.75, "Steady / long-course race"), (0.83, "Tempo"),
            (0.92, "Hard / Olympic-distance race"), (1.0, "Threshold / short race")]
 SPORTS = {"cycling": "Cycling", "running": "Running", "triathlon": "Triathlon", "swimming": "Swim"}
@@ -85,6 +85,17 @@ def home():
                            to_log=[p for p in plans if p["start_at"] < now], pantry=pantry,
                            reorder=[f for f in db.families(pantry) if f["status"] != "ok"], recent=history_rows()[:4],
                            tests=db.one("SELECT COUNT(*) n FROM sweat_tests")["n"])
+
+
+@bp.post("/setup/<action>")
+def setup(action):
+    if action not in ("hide", "show"):
+        abort(404)
+    db.save_settings({"hide_setup": int(action == "hide")})
+    db.get().commit()
+    if action == "hide":
+        flash("Setup checklist cleared. You can bring it back from your profile.")
+    return redirect(url_for(".home"))
 
 
 # --- Plans ---------------------------------------------------------------------------------
@@ -245,9 +256,10 @@ def adjust_plan(plan_id):
 
 @bp.post("/plans/<int:plan_id>/delete")
 def delete_plan(plan_id):
+    logged = db.one("SELECT id FROM logs WHERE plan_id = ?", (plan_id,))
     db.get().execute("DELETE FROM plans WHERE id = ?", (plan_id,))
     db.get().commit()
-    flash("Plan deleted. Anything it used is back in your pantry.")
+    flash("Plan and its log deleted. What you used is back in your pantry." if logged else "Plan deleted.")
     return redirect(url_for(".home"))
 
 
@@ -376,6 +388,27 @@ def save_counts(items):
     db.get().commit()
 
 
+@bp.post("/pantry/demo")
+def load_demo():
+    if db.pantry():
+        flash("The demo is for an empty pantry, and yours already has products.", "error")
+        return redirect(url_for(".pantry"))
+    for item in json.loads(Path(__file__).with_name("demo_pantry.json").read_text()):
+        if not db.one("SELECT id FROM products WHERE sku = ?", (item["sku"],)):
+            stock_item(item, item["count"], "demo", demo=1)
+    db.get().commit()
+    flash("Demo pantry loaded. Try building a plan with it.")
+    return redirect(url_for(".pantry"))
+
+
+@bp.post("/pantry/demo/remove")
+def remove_demo():
+    db.get().execute("DELETE FROM products WHERE demo = 1")
+    db.get().commit()
+    flash("Demo products removed.")
+    return redirect(url_for(".pantry"))
+
+
 def feed_pages():
     """Page lookups backed by a saved copy that's reused for three days."""
     fresh = (date.today() - timedelta(days=3)).isoformat()
@@ -411,11 +444,14 @@ ITEM_FIELDS = ("name", "flavor", "brand", "type", "serving_unit", "carbs", "sodi
                "feed_url", "label_ok", "label_note")
 
 
-def stock_item(item, count, reason):
+def stock_item(item, count, reason, demo=0):
     """Add `count` of a looked-up item, creating it or refreshing its label."""
     known = db.one("SELECT * FROM products WHERE sku = ?", (item["sku"],))
     if known:
         product_id = known["id"]
+        if known["demo"]:  # now it's really yours, so drop the pretend stock
+            db.get().execute("DELETE FROM stock_moves WHERE product_id = ?", (product_id,))
+            db.get().execute("UPDATE products SET demo = 0 WHERE id = ?", (product_id,))
         # Never replace numbers with a page that lists none: they may have been typed in from the package.
         if item["label_ok"]:
             db.get().execute(f"UPDATE products SET archived = 0, {', '.join(k + ' = ?' for k in ITEM_FIELDS)} WHERE id = ?",
@@ -423,7 +459,7 @@ def stock_item(item, count, reason):
         else:
             db.get().execute("UPDATE products SET archived = 0 WHERE id = ?", (product_id,))
     else:
-        product_id = insert("products", {"sku": item["sku"], **{k: item[k] for k in ITEM_FIELDS}})
+        product_id = insert("products", {"sku": item["sku"], "demo": demo, **{k: item[k] for k in ITEM_FIELDS}})
     db.get().execute("INSERT OR IGNORE INTO families (name) VALUES (?)", (item["name"],))
     db.move(product_id, count, reason)
 
@@ -611,8 +647,36 @@ def sweat():
             return redirect(url_for(".sweat"))
         except FormError as exc:
             flash(str(exc), "error")
-    return render_template("sweat.html", tests=db.rows("SELECT * FROM sweat_tests ORDER BY date DESC"),
+    return render_template("sweat.html", QUESTIONS=sweat_model.QUESTIONS, SOURCE=sweat_model.SOURCE, **sodium_status(), tests=db.rows("SELECT * FROM sweat_tests ORDER BY date DESC"),
                            form=request.form, today=date.today().isoformat())
+
+
+def sodium_status():
+    p = db.profile()
+    return {"lab": db.one("SELECT sodium, date FROM sweat_tests WHERE sodium IS NOT NULL ORDER BY date DESC"),
+            "answers": json.loads(p["sweat_answers"] or "{}"), "estimate": p["sodium_est"]}
+
+
+@bp.post("/sweat/estimate")
+def estimate_sodium():
+    """Called by the popup, so a half-typed sweat test on the page behind it isn't lost."""
+    answers = {}
+    for key, _, options in sweat_model.QUESTIONS:
+        value = request.form.get(key, "")
+        if value not in ("0", "1", "2"):
+            return {"error": "Answer every question to get an estimate."}, 400
+        answers[key] = int(value)
+    db.save_settings({"sodium_est": sweat_model.estimate(answers), "sweat_level": answers["amount"],
+                      "sweat_answers": json.dumps(answers)})
+    db.get().commit()
+    return {"html": render_template("_sodium.html", **sodium_status())}
+
+
+@bp.post("/sweat/estimate/clear")
+def clear_estimate():
+    db.save_settings({"sodium_est": None, "sweat_level": None, "sweat_answers": ""})
+    db.get().commit()
+    return redirect(url_for(".sweat"))
 
 
 @bp.post("/sweat/<int:test_id>/delete")

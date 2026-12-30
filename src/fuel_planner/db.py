@@ -45,13 +45,17 @@ CREATE TABLE families (name TEXT PRIMARY KEY, reorder_at REAL NOT NULL DEFAULT 4
 INSERT INTO families SELECT name, MAX(reorder_at) FROM products GROUP BY name;
 CREATE TABLE feed_pages (handle TEXT PRIMARY KEY, day TEXT NOT NULL, data TEXT NOT NULL);
 CREATE TABLE previews (id INTEGER PRIMARY KEY, data TEXT NOT NULL);
+""", """
+ALTER TABLE products ADD COLUMN demo INTEGER NOT NULL DEFAULT 0;
 """]
 
 # Everything is stored in metric; `units` only changes what is shown.
 DEFAULTS = {"units": "imperial", "weight_kg": 70.0, "ftp": 200.0, "lthr": 165.0, "max_hr": 185.0,
             "run_threshold_mps": 1609.344 / 480, "bike_kph": 27.0, "place": "", "lat": None, "lon": None,
             "bike_bottles": 2, "bike_bottle_ml": 24 * 29.5735, "run_bottles": 2, "run_bottle_ml": 17 * 29.5735,
-            "caffeine_cap": 0.0, "lead_days": 10, "saved": 0}
+            "caffeine_cap": 0.0, "lead_days": 10, "saved": 0,
+            # From the sweat questionnaire; None and "" until it's answered.
+            "sodium_est": None, "sweat_level": None, "sweat_answers": "", "hide_setup": 0}
 
 
 def get():
@@ -89,7 +93,7 @@ def one(sql, args=()):
 def profile():
     p = dict(DEFAULTS)
     for r in rows("SELECT key, value FROM settings"):
-        if r["key"] in ("units", "place"):
+        if r["key"] in ("units", "place", "sweat_answers"):
             p[r["key"]] = r["value"]
         elif r["key"] in p:
             p[r["key"]] = float(r["value"]) if r["value"] is not None else None

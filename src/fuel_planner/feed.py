@@ -188,6 +188,8 @@ def item_type(page, carbs, unit):
     kind = f"{page['kind']} {page['title']}".lower()
     if re.search(r"capsule|\bpills?\b", f"{kind} {unit}"):
         return "capsule"
+    if "hydration" in page["kind"].lower() and re.search(r"chew|gumm", kind):
+        return "capsule"  # salt chews are eaten, not mixed into a bottle
     if "hydration" in page["kind"].lower() or page["drink"] or re.search(r"drink|powder|tablet", kind):
         return "drink" if (carbs or 0) >= 10 else "electrolyte"
     if re.search(r"chew|gumm|blok", kind):
