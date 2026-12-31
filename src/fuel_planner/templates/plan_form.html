@@ -5,7 +5,7 @@
 {{ m.segments('Sport', 'sport', [('cycling','Cycling'),('running','Running'),('triathlon','Triathlon or brick')], f.get('sport','cycling')) }}
 <div class="row">{{ m.field('Start', 'start_at', f.get('start_at', default_start), 'datetime-local', attrs='required') }}
 {{ m.field('Name', 'title', f.get('title',''), hint='Blank uses the name in your file') }}</div></section>
-{% macro leg(key, title, sports) %}<fieldset class="panel" data-sports="{{ sports }}"><legend>{{ title }}</legend>
+{% macro leg(key, title, sports) %}<fieldset class="panel" data-sports="{{ sports }}"><legend>{{ m.sport({'swim':'swimming','bike':'cycling','run':'running'}[key]) }}{{ title }}</legend>
 {% if key != 'swim' %}<p class="muted">Use a workout file, a route, a duration, or any mix. With both files, the workout sets intensity and the route sets distance, climbing and location.</p>
 <div class="row">{{ m.field('Workout file', key ~ '_workout', '', 'file', 'TrainingPeaks, Zwift or Garmin: .zwo, .erg, .mrc, .fit', attrs='accept=.zwo,.erg,.mrc,.fit') }}
 {{ m.field('GPX route', key ~ '_route', '', 'file', attrs='accept=.gpx') }}

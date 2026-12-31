@@ -29,7 +29,7 @@ h3{font-size:1rem;margin:20px 0 8px}dl,dd{margin:0}small{font-size:.85rem}
 
 /* Moving between pages: the header stays put and the content fades across. */
 @view-transition{navigation:auto}
-body>header{view-transition-name:site-header}::view-transition-old(root),::view-transition-new(root){animation-duration:.18s}
+body>header{view-transition-name:site-header}header nav{view-transition-name:site-nav}::view-transition-old(root),::view-transition-new(root){animation-duration:.18s}
 
 /* Page frame */
 .wrap{max-width:1080px;margin:auto;padding:0 20px}
@@ -38,7 +38,7 @@ header .wrap{display:flex;align-items:center;gap:12px 24px;flex-wrap:wrap;paddin
 .trail{display:flex;flex-wrap:wrap;gap:0;margin:0 0 10px}.trail a{padding:0;border-radius:4px;font:600 .8rem/1.6 var(--mono)}.trail a:hover{background:none;text-decoration:underline}.trail a:first-child::before{content:"←";display:inline-block;margin-right:.5em}.trail a+a::before{content:"/";display:inline-block;margin:0 .6em;color:var(--edge)}
 .brand{font:400 1.7rem/1 var(--display);color:var(--ink);text-decoration:none}.brand i{color:var(--brand);font-style:normal}
 nav{display:flex;flex-wrap:wrap;gap:4px;margin-right:auto}nav a{color:var(--soft);font-weight:600;text-decoration:none;padding:6px 12px;border-radius:999px}
-nav a:hover{color:var(--ink);background:rgb(255 255 255/.08)}nav a[aria-current]{color:var(--ink);background:rgb(255 255 255/.14)}
+nav a:hover{color:var(--ink);background:rgb(255 255 255/.08)}nav a[aria-current]{color:var(--ink);background:rgb(255 255 255/.14)}header nav a{display:flex;align-items:center}header nav .glyph{margin-right:.4em}
 main.wrap{padding-block:24px 40px}footer.wrap{color:var(--soft);font-size:.85rem;padding-block:20px 32px}footer nav{margin:0 0 6px -12px}footer nav a{padding:4px 12px;font-size:.85rem}
 section,article{margin-bottom:24px}.head{display:flex;justify-content:space-between;gap:16px;align-items:start;flex-wrap:wrap;margin-bottom:12px}.head p{margin:0}
 .acts{display:flex;gap:10px 14px;align-items:center;flex-wrap:wrap}
@@ -61,7 +61,9 @@ section,article{margin-bottom:24px}.head{display:flex;justify-content:space-betw
 
 /* Nutrients: the mark carries the color, the text stays readable. */
 .carbs{--c:var(--carbs)}.fluid{--c:var(--fluid)}.sodium{--c:var(--sodium)}.caffeine{--c:var(--caffeine)}.protein{--c:var(--protein)}
-.nut::before{content:"";display:inline-block;width:.62em;height:.62em;border-radius:50%;background:var(--c);margin-right:.45em}.nut{white-space:nowrap}h2 .nut,dt .nut{white-space:normal}
+.glyph{width:1.25em;height:1.25em;flex:none;display:inline-block;vertical-align:-.26em;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;margin-right:.4em}
+.tag .glyph,dt .glyph,.dt .glyph,th .glyph{width:1.5em;height:1.5em;vertical-align:-.4em}.sport{white-space:nowrap}.choices .sport .glyph{width:1.4em;height:1.4em}.nut .glyph{stroke:color-mix(in srgb,var(--c) 78%,#fff);stroke-width:2;margin-right:.35em}
+.nut.dot::before{content:"";display:inline-block;width:.62em;height:.62em;border-radius:50%;background:var(--c);margin-right:.45em}.nut{white-space:nowrap}h2 .nut,dt .nut,.dt .nut{white-space:normal}
 .nuts{display:flex!important;flex-wrap:wrap;gap:2px 14px}
 .meter{display:block;position:relative;height:8px;border-radius:999px;background:var(--sunk);margin:8px 0;overflow:hidden}.meter i{display:block;height:100%;background:var(--c);border-radius:999px}
 .meter u{position:absolute;top:0;bottom:0;width:3px;margin-left:-1px;background:var(--ink);box-shadow:0 0 0 1px var(--card)}
@@ -152,13 +154,20 @@ table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:10px 10p
 dialog{background:var(--card);color:var(--ink);border:1px solid var(--edge);border-radius:var(--r-lg);padding:24px;width:min(680px,calc(100vw - 32px));max-height:88vh;overflow:auto}dialog::backdrop{background:rgb(3 5 25/.75)}
 dialog legend{font-weight:600;line-height:1.35;padding:0;margin-bottom:8px}dialog fieldset small{display:block;color:var(--soft);margin-top:6px}
 
+/* Between phone and desktop, menu icons sit above their names so the row still fits. */
+@media(min-width:761px) and (max-width:1000px){header nav a{flex-direction:column;gap:2px;padding:5px 9px;border-radius:12px;font-size:.78rem}header nav .glyph{margin:0;width:20px;height:20px}header nav{gap:0}.mini{grid-template-columns:1fr 1fr}.next .head{flex-wrap:nowrap}}
 @media(max-width:760px){.lede,.cols,.row.grow{grid-template-columns:1fr}.lede{gap:20px}h1.hero{max-width:none}.check{padding-top:0}.panel,fieldset.panel{padding:18px}
-.mini{grid-template-columns:1fr 1fr}.stepper button{flex-direction:column;align-items:flex-start;gap:6px;font-size:.7rem}.tiles{grid-template-columns:1fr 1fr}.tiles>*{padding:14px}.why>div{grid-template-columns:1fr;gap:4px}.rate .choices{grid-template-columns:repeat(3,1fr)}.item{flex-wrap:wrap}.item .main{flex:1 1 55%}header .btn{order:1;margin-left:auto}header nav{order:2;width:calc(100% + 14px);margin:0 -7px;gap:0}nav a{padding:6px 7px;font-size:.86rem}.journey{font-size:.7rem}.journey li{font-size:.7rem;padding-right:6px}.next .head{flex-wrap:nowrap}
+.mini{grid-template-columns:1fr 1fr}.stepper button{flex-direction:column;align-items:flex-start;gap:6px;font-size:.7rem}.tiles{grid-template-columns:1fr 1fr}.tiles>*{padding:14px}.why>div{grid-template-columns:1fr;gap:4px}.rate .choices{grid-template-columns:repeat(3,1fr)}.item{flex-wrap:wrap}.item .main{flex:1 1 55%}header .btn{order:1;margin-left:auto}.journey{font-size:.7rem}.journey li{font-size:.7rem;padding-right:6px}.next .head{flex-wrap:nowrap}
+/* The menu becomes a bar along the bottom, and everything else that sits there moves up. */
+:root{--bar:calc(62px + env(safe-area-inset-bottom))}body{padding-bottom:var(--bar)}header{position:relative;z-index:7}
+header nav{position:fixed;inset:auto 0 0;height:var(--bar);margin:0;gap:0;display:grid;grid-template-columns:repeat(6,1fr);align-items:start;padding:5px 4px env(safe-area-inset-bottom);background:var(--card);border-top:1px solid var(--edge)}
+header nav a{flex-direction:column;gap:3px;padding:6px 0 5px;border-radius:12px;font-size:.72rem;line-height:1.2}header nav .glyph{width:23px;height:23px;margin:0}
+.savebar{bottom:calc(var(--bar) + 10px)}.js .toasts{bottom:calc(var(--bar) + 12px)}.js body:has(.savebar) .toasts{bottom:calc(var(--bar) + 92px)}
 /* Pantry rows: flavor and count on top, nutrition underneath with its names spelled out. */
 .family thead{display:none}.family table,.family tbody{display:block}.family tr{display:grid;grid-template-columns:repeat(3,auto);gap:4px 14px;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--line)}.family tr:last-child{border:0}
 .family td{border:0;padding:0;text-align:left;font-size:.9rem}.family td:first-child{grid-column:1/-1;font-size:1rem}.family td.count{grid-column:1/-1;grid-row:2;margin:6px 0}.family td:not(.count):nth-child(n+2)::before{color:var(--soft);display:block;font:600 .7rem var(--mono);text-transform:uppercase}
 .family td:nth-child(2)::before{content:"Carbs"}.family td:nth-child(3)::before{content:"Sodium"}.family td:nth-child(4)::before{content:"Caffeine"}}
-@media(max-width:480px){.choices{grid-template-columns:1fr}.stats,.stats.inner{grid-template-columns:1fr 1fr}.stat{padding:14px}.stats dd:not(.sub){font-size:2rem}}
+@media(max-width:480px){header .wrap{gap:8px;flex-wrap:nowrap}header .btn{padding-inline:16px}.choices{grid-template-columns:1fr}.stats,.stats.inner{grid-template-columns:1fr 1fr}.stat{padding:14px}.stats dd:not(.sub){font-size:2rem}}
 @media(prefers-reduced-motion:reduce){*,::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important;transition:none!important}}
 @media print{:root{color-scheme:light;--page:#fff;--sunk:#ddd;--card:#fff;--raised:#fff;--hover:#fff;--ink:#000;--soft:#444;--line:#bbb;--edge:#888;--brand:#000;--on:#fff}
-.stats{grid-template-columns:repeat(4,1fr)}body::before,header,footer,.acts,.noprint,.toasts,.flash{display:none}.panel{break-inside:avoid}.nut::before,.meter,.meter i,.fuel,.effort,.had{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
+.stats{grid-template-columns:repeat(4,1fr)}body::before,header,footer,.acts,.noprint,.toasts,.flash{display:none}.panel{break-inside:avoid}.nut::before,.glyph,.meter,.meter i,.fuel,.effort,.had{print-color-adjust:exact;-webkit-print-color-adjust:exact}}

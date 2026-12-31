@@ -1,4 +1,5 @@
-{% macro token() %}<input type="hidden" name="csrf" value="{{ csrf }}">{% endmacro %}
+{# Named again here so pages can use m.icon and friends: Jinja doesn't pass on imported names. #}
+{% import '_icons.html' as icons %}{% set icon, sport, nut = icons.icon, icons.sport, icons.nut %}{% macro token() %}<input type="hidden" name="csrf" value="{{ csrf }}">{% endmacro %}
 {% macro field(label, name, value='', type='text', hint='', unit='', attrs='') %}
 <label class="field"><span>{{ label }}{% if unit %} <em>{{ unit }}</em>{% endif %}</span>
 <input name="{{ name }}" type="{{ type }}" value="{{ value if value is not none else '' }}" {% if type == 'number' %}step="any" inputmode="decimal"{% endif %} {{ attrs|safe }}>
@@ -9,13 +10,13 @@
 {% macro effort(name, value=0.65) %}<label class="field"><span>Overall effort</span><select name="{{ name }}">
 {% for v, t in EFFORTS %}<option value="{{ v }}" {{ 'selected' if v|string == value|string }}>{{ t }} ({{ (v*100)|round|int }}%)</option>{% endfor %}</select></label>{% endmacro %}
 {% macro segments(label, name, options, value='') %}
-<fieldset class="field segs"><legend>{{ label }}</legend><div class="choices">{% for v, t in options %}<label><input type="radio" name="{{ name }}" value="{{ v }}" {{ 'checked' if v|string == value|string }}><span>{{ t }}</span></label>{% endfor %}</div></fieldset>{% endmacro %}
+<fieldset class="field segs"><legend>{{ label }}</legend><div class="choices">{% for v, t in options %}<label><input type="radio" name="{{ name }}" value="{{ v }}" {{ 'checked' if v|string == value|string }}><span>{% if name == 'sport' %}{{ sport(v) }}{% endif %}{{ t }}</span></label>{% endfor %}</div></fieldset>{% endmacro %}
 {% macro rate(label, name, words, value='') %}
 <fieldset class="field segs rate"><legend>{{ label }}</legend><div class="choices">{% for t in words %}<label><input type="radio" name="{{ name }}" value="{{ loop.index }}" {{ 'checked' if loop.index|string == value|string }}><span><b>{{ loop.index }}</b>{{ t }}</span></label>{% endfor %}
 <label><input type="radio" name="{{ name }}" value="" {{ 'checked' if not value }}><span>Skip</span></label></div></fieldset>{% endmacro %}
 {# Every page opens the same way: where it sits, its name, what it's for, and what you can do. #}
-{% macro top(title, lead='', trail=[]) %}<div class="top">{% if trail %}<nav class="trail" aria-label="Breadcrumb">{% for name, url in trail %}<a href="{{ url }}">{{ name }}</a>{% endfor %}</nav>{% endif %}
-<div class="head"><div><h1>{{ title }}</h1>{% if lead %}<p class="lead">{{ lead }}</p>{% endif %}</div>{% if caller %}<div class="acts">{{ caller() }}</div>{% endif %}</div></div>{% endmacro %}
+{% macro top(title, lead='', trail=[], of='') %}<div class="top">{% if trail %}<nav class="trail" aria-label="Breadcrumb">{% for name, url in trail %}<a href="{{ url }}">{{ name }}</a>{% endfor %}</nav>{% endif %}
+<div class="head"><div><h1>{{ title }}</h1>{% if lead %}<p class="lead">{% if of %}{{ sport(of) }}{% endif %}{{ lead }}</p>{% endif %}</div>{% if caller %}<div class="acts">{{ caller() }}</div>{% endif %}</div></div>{% endmacro %}
 {# One session from plan to results, shown on each of its pages. #}
 {% macro journey(stage, plan_id) %}{% set names = ['plan', 'session', 'log', 'results'] %}{% set at = names.index(stage) %}<ol class="journey noprint" aria-label="Progress of this session">{% for key, text in [('plan','Planned'),('session','Do the session'),('log','Log it'),('results','Results')] %}
 <li class="{{ 'done' if loop.index0 < at }}" {{ 'aria-current=step' if loop.index0 == at }}>{% if key == 'log' and at >= 1 %}<a href="{{ url_for('main.log_plan', plan_id=plan_id) }}">{{ text }}</a>{% elif key == 'plan' or key == 'results' and at == 3 %}<a href="{{ url_for('main.plan', plan_id=plan_id) }}{{ '#plan' if key == 'plan' and at == 3 }}">{{ text }}</a>{% else %}<span>{{ text }}</span>{% endif %}</li>{% endfor %}</ol>{% endmacro %}
@@ -28,7 +29,9 @@
 {% macro status(p) %}<span class="status {{ p.status }}">{{ {'ok':'In stock','low':'Reorder soon','out':'Out'}[p.status] }}</span>{% endmacro %}
 {% macro left(p, n) %}{% if p.bag_servings %}{{ n|round(1)|num }} serving{{ 's' if n|round(1) != 1 }} left{% else %}{{ n|num }} available{% endif %}{% endmacro %}
 {# Each nutrient keeps one color everywhere. `kind` is carbs, fluid, sodium or caffeine. #}
-{% macro nut(kind, text='') %}<span class="nut {{ kind }}">{{ text or kind|capitalize }}</span>{% endmacro %}
+{# A plain dot, for chart legends where the marks are dots or bars. #}
+{% macro dot(kind, text) %}<span class="nut dot {{ kind }}">{{ text }}</span>{% endmacro %}
+{% macro kind(type) %}<span class="tag">{{ icon(type) }}{{ TYPES[type] }}</span>{% endmacro %}
 {% macro meter(kind, value, target) %}{% set top = [value or 0, target or 0]|max %}{% if top and target %}<span class="meter {{ kind }}" aria-hidden="true"><i style="width:{{ (100 * (value or 0) / top)|round(1) }}%"></i>{% if value > target * 1.02 %}<u style="left:{{ (100 * target / top)|round(1) }}%"></u>{% endif %}</span>{% endif %}{% endmacro %}
 {% macro stat(kind, label, shown, unit, value=0, target=0) %}<div class="stat {{ kind }}"><dt>{{ nut(kind, label) }}</dt><dd>{{ shown }} <small>{{ unit }}</small></dd><dd class="sub">{{ meter(kind, value, target) }}{{ caller() }}</dd></div>{% endmacro %}
 {% macro score(label, n, words) %}{% if n %}<span class="score"><span>{{ label }}</span><span class="dots" aria-hidden="true">{% for i in range(5) %}<i class="{{ 'on' if i < n }}"></i>{% endfor %}</span><b>{{ n }}/5</b> {{ words[n - 1] }}</span>{% endif %}{% endmacro %}
@@ -37,7 +40,7 @@
 {% macro products(pantry, chosen=none) %}
 <div class="picks">{% for p in pantry if p.available > 0 and not p.incomplete %}
 <label class="pick"{% if p.type == 'recovery' %} data-after{% endif %}><input type="checkbox" name="product" value="{{ p.id }}" {{ 'checked' if chosen is none or p.id in chosen }}>
-<span><b>{{ p.label }}</b><small><span class="tag">{{ TYPES[p.type] }}</span>{% if p.bag_servings %} <span class="tag">Bag</span>{% endif %} {{ left(p, p.free) }}</small><small class="nuts">{{ nut('carbs', p.carbs|round(1)|num ~ ' g carbs') }} {{ nut('sodium', p.sodium|round|num ~ ' mg sodium') }}{% if p.protein and p.type == 'recovery' %} {{ nut('protein', p.protein|round(1)|num ~ ' g protein') }}{% endif %}{% if p.caffeine %} {{ nut('caffeine', p.caffeine|round|num ~ ' mg caffeine') }}{% endif %}{% if p.bag_servings %} <span>per {{ p.serving_unit }}</span>{% endif %}</small></span></label>
+<span><b>{{ p.label }}</b><small>{{ kind(p.type) }}{% if p.bag_servings %} <span class="tag">Bag</span>{% endif %} {{ left(p, p.free) }}</small><small class="nuts">{{ nut('carbs', p.carbs|round(1)|num ~ ' g carbs') }} {{ nut('sodium', p.sodium|round|num ~ ' mg sodium') }}{% if p.protein and p.type == 'recovery' %} {{ nut('protein', p.protein|round(1)|num ~ ' g protein') }}{% endif %}{% if p.caffeine %} {{ nut('caffeine', p.caffeine|round|num ~ ' mg caffeine') }}{% endif %}{% if p.bag_servings %} <span>per {{ p.serving_unit }}</span>{% endif %}</small></span></label>
 {% else %}<p class="muted">Nothing in your pantry is ready to use. <a href="{{ url_for('.import_order') }}">Import an order</a> or <a href="{{ url_for('.add_from_feed') }}">add a product</a>. You can still build a plan to see your targets.</p>{% endfor %}</div>{% endmacro %}
 {% macro after(on) %}<label class="check wide"><input type="checkbox" name="recovery" {{ 'checked' if on }}><span><b>Plan my recovery too</b><small class="muted">Adds carbs, protein, fluid and sodium for the first hour or two after you finish</small></span></label>{% endmacro %}
 {% macro source(value) %}{{ segments('Get carbs from', 'carb_source', SOURCES, value or 'drink') }}{% endmacro %}

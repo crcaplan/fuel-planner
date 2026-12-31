@@ -7,7 +7,7 @@
 <div><dt>Held for plans</dt><dd>{{ (all|sum(attribute='servings') - all|sum(attribute='free'))|round(1)|num }} <small>servings</small></dd><dd class="sub">Set aside for upcoming sessions</dd></div>
 <div><dt>Reorder</dt><dd>{{ low }} <small>product{{ 's' if low != 1 }}</small></dd><dd class="sub">{{ 'Out or running low' if low else 'Everything is stocked' }}</dd></div></dl>
 <form method="post">{{ m.token() }}
-{% for f in families %}<section class="panel family"><div class="head"><div><h2>{{ f.name }}</h2><span class="tag">{{ TYPES[f.flavors[0].type] }}</span>
+{% for f in families %}<section class="panel family"><div class="head"><div><h2>{{ f.name }}</h2>{{ m.kind(f.flavors[0].type) }}
 <p class="muted">{% set bags = f.flavors|selectattr('bag_servings')|list %}{{ f.stock|round(1)|num }}{{ ' servings' if bags }} on hand{% if f.held %}, {{ f.held|round(1)|num }} held for plans{% endif %}{% if f.days_left is not none and f.available > 0 %}. About {{ f.days_left|round|int }} days left at your recent pace{% endif %}</p></div>
 <div class="acts">{{ m.status(f) }}{% if f.feed_url %}<a class="btn quiet" href="{{ f.feed_url }}" target="_blank" rel="noopener noreferrer">Open The Feed</a>{% endif %}</div></div>
 <div class="scroll"><table><thead><tr><th>Flavor</th><th class="n">{{ m.nut('carbs') }}</th><th class="n">{{ m.nut('sodium') }}</th><th class="n">{{ m.nut('caffeine') }}</th><th class="n">On hand</th></tr></thead><tbody>

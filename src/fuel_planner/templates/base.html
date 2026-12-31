@@ -1,11 +1,11 @@
 {% import '_m.html' as m with context %}<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>{% block title %}Home{% endblock %} · Fuel Planner</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">{# Browsers cache icons hard: raise v when the artwork changes. #}<link rel="icon" href="/favicon.ico?v=2" sizes="48x48"><link rel="icon" href="{{ url_for('static', filename='icon.svg', v=2) }}" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2">
 <script src="{{ url_for('static', filename='app.js') }}" defer></script></head><body>
 <header><div class="wrap"><a class="brand" href="{{ url_for('main.home') }}">Fuel Planner<i>.</i></a><nav aria-label="Main">
 {% for ep, t in [('home','Home'),('pantry','Pantry'),('history','History'),('sweat','Sweat'),('profile','Profile'),('about','About')] %}
-<a href="{{ url_for('main.' ~ ep) }}" {{ 'aria-current=page' if request.endpoint == 'main.' ~ ep else 'aria-current=true' if tab == ep }}>{{ t }}</a>{% endfor %}</nav>
+<a href="{{ url_for('main.' ~ ep) }}" {{ 'aria-current=page' if request.endpoint == 'main.' ~ ep else 'aria-current=true' if tab == ep }}>{{ m.icon(ep) }}{{ t }}</a>{% endfor %}</nav>
 <a class="btn" href="{{ url_for('main.new_plan') }}">New plan</a></div></header>
 {% set flashes = get_flashed_messages(with_categories=true) %}<main class="wrap">
 <div class="toasts" role="status">{% for cat, msg in flashes if cat != 'error' %}<div class="flash toast"><span>{{ msg }}</span></div>{% endfor %}</div>

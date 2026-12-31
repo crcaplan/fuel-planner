@@ -1,0 +1,44 @@
+{# Every icon on the site: a 24 x 24 outline that takes the color of its text. To add one, add a line here. #}
+{# The flexed arm (protein, recovery) is "biceps-flexed" from Lucide, https://lucide.dev, used under this license:
+
+ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE. #}
+{% set ART = {
+'home': '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>',
+'pantry': '<path d="M7 3h10v4H7zM8 7c-2 1-3 2.5-3 4.5V19a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7.5C19 9.5 18 8 16 7M5 12.5h14M5 17h14"/>',
+'history': '<path d="M4 4v16h16M9 16v-3M13 16V8M17 16v-6"/>',
+'sweat': '<path d="M9 7s5 5 5 9a5 5 0 0 1-10 0c0-4 5-9 5-9zM18 3s2.8 2.9 2.8 5.2a2.8 2.8 0 0 1-5.6 0C15.2 5.9 18 3 18 3z"/>',
+'profile': '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.5-6 8-6s8 2 8 6"/>',
+'about': '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5v.01"/>',
+'carbs': '<path d="M12 2.5c.5 4 6.5 6.5 6.5 12a6.5 6.5 0 0 1-13 0c0-2.5 1.2-4.2 2.5-5.5.3 1.8 1 2.8 2 3.3C9.5 8.5 10 5 12 2.5z"/>',
+'fluid': '<path d="M5.5 3h13L17 21H7zM6.2 11c2-1.5 3.8 1.3 5.8 0s3.8-1.5 5.8 0"/>',
+'sodium': '<path d="M8 9h8l2 12H6zM8 9c0-4 1.5-6 4-6s4 2 4 6M10.8 6v.01M13.2 6v.01"/>',
+'caffeine': '<path d="M4 9h12v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM16 10.5h1.5a2.5 2.5 0 0 1 0 5H16M8 3v2.5M12 3v2.5"/>',
+'protein': '<path d="M12.409 13.017A5 5 0 0 1 22 15c0 3.866-4 7-9 7-4.077 0-8.153-.82-10.371-2.462-.426-.316-.631-.832-.62-1.362C2.118 12.723 2.627 2 10 2a3 3 0 0 1 3 3 2 2 0 0 1-2 2c-1.105 0-1.64-.444-2-1"/><path d="M15 14a5 5 0 0 0-7.584 2"/><path d="M9.964 6.825C8.019 7.977 9.5 13 8 15"/>',
+'cycling': '<circle cx="5.5" cy="16.5" r="3.7"/><circle cx="18.5" cy="16.5" r="3.7"/><path d="M5.5 16.5L9 9.5h6.5l-3.5 7zM9 9.5l3 7M7.5 7h3M9 9.5L8.5 7M18.5 16.5L15 6h2.5"/>',
+'running': '<circle cx="15.5" cy="4" r="2"/><path d="M6 11.5L9 8l4.5.5-3 5.5 4 2.5-1 5.5M13.5 8.5l2 3 3.5.500M10 15l-1.5 3H4.5"/>',
+'swimming': '<circle cx="18" cy="9.5" r="2"/><path d="M5 14l7-4.5L9 6l5-2.5M12 9.5l3 4M3 17.5c2-1.5 4-1.5 6 0s4 1.5 6 0 4-1.5 6 0M3 21.5c2-1.5 4-1.5 6 0s4 1.5 6 0 4-1.5 6 0"/>',
+'gel': '<path d="M7 2.5h10l-1 4.5 2 14.5H6L8 7zM8 7h8M12 10.5s2.5 2.5 2.5 4.5a2.5 2.5 0 0 1-5 0c0-2 2.5-4.5 2.5-4.5z"/>',
+'chew': '<rect x="3" y="11" width="9" height="9" rx="2.5"/><rect x="13" y="4" width="8" height="8" rx="2.3"/><path d="M16 16.5h4.5v4H16z"/>',
+'solid': '<path d="M5 8h14v8H5zM5 8L2 6v12l3-2M19 8l3-2v12l-3-2M10 8v8M14 8v8"/>',
+'drink': '<path d="M10 2h4v3h-4zM8 5h8v3c0 1 1 1.5 1 3v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9c0-1.5 1-2 1-3zM7 13h10"/>',
+'electrolyte': '<path d="M13 2L5 14h6l-1 8 9-12.5h-6z"/>',
+'capsule': '<path d="M10.5 20.5a5 5 0 0 1-7-7l10-10a5 5 0 0 1 7 7zM8.5 8.5l7 7"/>',
+'recovery': '<path d="M12.409 13.017A5 5 0 0 1 22 15c0 3.866-4 7-9 7-4.077 0-8.153-.82-10.371-2.462-.426-.316-.631-.832-.62-1.362C2.118 12.723 2.627 2 10 2a3 3 0 0 1 3 3 2 2 0 0 1-2 2c-1.105 0-1.64-.444-2-1"/><path d="M15 14a5 5 0 0 0-7.584 2"/><path d="M9.964 6.825C8.019 7.977 9.5 13 8 15"/>'} %}
+{% macro icon(name) %}{% if name in ART %}<svg class="glyph" viewBox="0 0 24 24" aria-hidden="true">{{ ART[name]|safe }}</svg>{% endif %}{% endmacro %}
+{# A triathlon is its three sports. #}
+{% macro sport(key) %}<i class="sport">{% for k in (['swimming', 'cycling', 'running'] if key == 'triathlon' else [key]) %}{{ icon(k) }}{% endfor %}</i>{% endmacro %}
+{% macro nut(kind, text='') %}<span class="nut {{ kind }}">{{ icon(kind) }}{{ text or kind|capitalize }}</span>{% endmacro %}

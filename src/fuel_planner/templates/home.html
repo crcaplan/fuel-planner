@@ -1,10 +1,10 @@
 {% extends 'base.html' %}{% set tab = 'home' %}{% block main %}
 {% macro step(done) %}<li class="{{ 'done' if done }}"><span class="box" aria-hidden="true">{{ '✓' if done }}</span><span>{% if done %}<span class="sr">Done: </span>{% endif %}{{ caller() }}</span></li>{% endmacro %}
 {% macro plans(items, action) %}<div class="list">{% for p in items %}<div class="item">{{ m.date(p.start_at) }}<a class="main" href="{{ url_for(action, plan_id=p.id) }}">
-<b>{{ p.title }}</b><small>{{ p.start_at|when }} · {{ SPORTS[p.sport] }} · {{ (p.totals.hours*60)|minutes }}</small></a>
+<b>{{ p.title }}</b><small>{{ p.start_at|when }} · {{ m.sport(p.sport) }}{{ SPORTS[p.sport] }} · {{ (p.totals.hours*60)|minutes }}</small></a>
 <span class="figs">{{ m.nut('carbs', p.totals.carbs_per_hour|round|int ~ ' g/h') }}</span>{{ m.trash(p) }}</div>{% endfor %}</div>{% endmacro %}
 <div class="lede"><h1 class="hero">What are you fueling next?</h1>
-{% if upcoming %}{% set p = upcoming[0] %}{% set t = p.totals %}<section class="panel next"><div class="head"><div><p class="eyebrow">Next session · {{ countdown }}</p><h2><a href="{{ url_for('.plan', plan_id=p.id) }}">{{ p.title }}</a></h2><p class="muted">{{ p.start_at|when }} · {{ SPORTS[p.sport] }} · {{ (t.hours*60)|minutes }}</p></div>{{ m.trash(p) }}</div>
+{% if upcoming %}{% set p = upcoming[0] %}{% set t = p.totals %}<section class="panel next"><div class="head"><div><p class="eyebrow">Next session · {{ countdown }}</p><h2><a href="{{ url_for('.plan', plan_id=p.id) }}">{{ p.title }}</a></h2><p class="muted">{{ p.start_at|when }} · {{ m.sport(p.sport) }}{{ SPORTS[p.sport] }} · {{ (t.hours*60)|minutes }}</p></div>{{ m.trash(p) }}</div>
 <dl class="mini"><div><dt>{{ m.nut('carbs') }}</dt><dd>{{ t.carbs|round|int }} <small>g</small></dd></div><div><dt>{{ m.nut('fluid') }}</dt><dd>{{ show(t.fluid_ml, 'volume') }} <small>{{ u.volume }}</small></dd></div><div><dt>{{ m.nut('sodium') }}</dt><dd>{{ t.sodium|round|int }} <small>mg</small></dd></div><div><dt>{{ m.nut('caffeine') }}</dt><dd>{{ t.caffeine|round|int }} <small>mg</small></dd></div></dl>
 <a class="btn" href="{{ url_for('.plan', plan_id=p.id) }}">View plan</a></section>
 {% else %}<section class="panel next empty"><h2>No upcoming plans</h2><p class="muted">Add a workout file, a route or just a duration, and get bottles, an eating schedule and a packing list.</p><a class="btn" href="{{ url_for('.new_plan') }}">Plan a workout</a></section>{% endif %}</div>
